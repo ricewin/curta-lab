@@ -29,7 +29,7 @@
 ## 技術構成
 
 - **言語 / フレームワーク**: TypeScript + React 19
-- **3D描画**: Three.js（クルタ本体・歯車・テクスチャをコードで生成）
+- **3D描画**: Three.js（実機CADモデルを軽量化したメッシュを表示。読み込み前・失敗時はコード生成モデルにフォールバック）
 - **ビルド**: Vite 8 + Tailwind CSS 4
 - **アイコン**: lucide-react
 - **フォント**: Shippori Mincho / Zen Kaku Gothic New / IBM Plex Mono
@@ -63,7 +63,8 @@ src/
 │   ├── LearningSheet.tsx    # 学習モード（歴史・レッスン・チャレンジ）
 │   └── ModeHeader.tsx       # ヘッダー（モード選択、結果表示、音量）
 ├── engine/
-│   ├── curtaModel.ts        # クルタ3Dモデルと機構アニメーション
+│   ├── curtaModel.ts        # クルタ3Dモデル（コード生成）と機構アニメーション
+│   ├── curtaStepModel.ts    # 実機CADモデル由来メッシュの読み込みと機構アニメーション
 │   ├── curtaMath.ts         # 計算ロジック（補数、桁上がりなど）
 │   ├── curtaAudio.ts        # 操作音の生成
 │   └── textures.ts          # 数字盤などのテクスチャ生成
@@ -78,3 +79,14 @@ src/
 クルタ計算機は、オーストリアの技術者クルト・ヘルツシュタルクが設計した手回し式の機械式計算機です。
 Type I は8桁の入力・11桁の結果・6桁の回転カウンタを持ち、加減乗除が可能でした。
 直径約5cm・高さ約8.5cmの円筒形ボディに数百点の部品が収められ、「数学の胡椒挽き」とも呼ばれました。
+
+## クレジット
+
+3Dモデルは、Darren Lee さんが GrabCAD で公開している
+[Curta Type I](https://grabcad.com/library/curta-type-i-1) のCADモデルを、
+作者の許可を得て使用しています。STEPデータを軽量化・変換した派生メッシュ
+（`src/assets/curtaModel.b64.txt`）を同梱しています。
+
+モデルデータの権利は原作者に帰属し、本リポジトリのコードに適用される
+ライセンスの対象には含まれません。モデルを再利用する場合は、
+原作者へのクレジットと上記リンクの記載をお願いします。
