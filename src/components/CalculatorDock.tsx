@@ -1,0 +1,346 @@
+import { useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  Camera,
+} from 'lucide-react';
+import { MAX_CARRIAGE, SLIDER_COUNT, slidersToValue } from '../engine/curtaMath';
+import type { ClearTarget, ViewStyle } from '../types/curta';
+
+interface CalculatorDockProps {
+  sliders: number[];
+  carriagePos: number;
+  isSubtractMode: boolean;
+  isTurning: boolean;
+  viewStyle: ViewStyle;
+  cutaway: number;
+  exploded: number;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  onChangeSlider: (index: number, value: number) => void;
+  onClearSliders: () => void;
+  onTurnCrank: () => void;
+  onToggleSubtract: () => void;
+  onShiftCarriage: (delta: number) => void;
+  onClear: (target: ClearTarget) => void;
+  onSelectViewStyle: (style: ViewStyle) => void;
+  onChangeCutaway: (v: number) => void;
+  onChangeExploded: (v: number) => void;
+  onResetCamera: () => void;
+}
+
+export function CalculatorDock({
+  sliders,
+  carriagePos,
+  isSubtractMode,
+  isTurning,
+  viewStyle,
+  cutaway,
+  exploded,
+  collapsed,
+  onToggleCollapse,
+  onChangeSlider,
+  onClearSliders,
+  onTurnCrank,
+  onToggleSubtract,
+  onShiftCarriage,
+  onClear,
+  onSelectViewStyle,
+  onChangeCutaway,
+  onChangeExploded,
+  onResetCamera,
+}: CalculatorDockProps) {
+  const [clearMenuOpen, setClearMenuOpen] = useState(false);
+
+  const inputValue = slidersToValue(sliders);
+  const multiplier = 10 ** (carriagePos - 1);
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-2.5 pb-safe sm:px-4">
+      {/* Collapse / Expand tab handle attached directly above the dock */}
+      <button
+        type="button"
+        onClick={onToggleCollapse}
+        aria-expanded={!collapsed}
+        className="pointer-events-auto mb-1 flex min-h-[34px] items-center gap-1.5 rounded-t-lg rounded-b-sm border border-b-0 border-white/10 bg-[#1c1e22]/95 px-4 py-1 text-[11px] font-medium text-[#c8c2b6] transition-colors hover:text-[#edeae3]"
+      >
+        {collapsed ? (
+          <>
+            <ChevronUp className="h-3.5 w-3.5 text-[#d4a24c]" />
+            <span>操作パネルを表示</span>
+          </>
+        ) : (
+          <>
+            <ChevronDown className="h-3.5 w-3.5 text-[#d4a24c]" />
+            <span>パネルを隠す</span>
+          </>
+        )}
+      </button>
+
+      {!collapsed && (
+        <div className="pointer-events-auto relative w-full max-w-[600px] rounded-2xl border border-white/12 bg-[#1a1c20]/96 p-3 shadow-[0_14px_36px_rgba(0,0,0,0.62)]">
+          {/* Clear submenu popup anchored inside dock */}
+          {clearMenuOpen && (
+            <div className="absolute right-3 bottom-[68px] z-30 flex flex-col gap-1 rounded-xl border border-white/15 bg-[#22252b] p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.65)]">
+              <button
+                type="button"
+                onClick={() => {
+                  onClear('result');
+                  setClearMenuOpen(false);
+                }}
+                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10"
+              >
+                結果レジスタを 0 に
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClear('counter');
+                  setClearMenuOpen(false);
+                }}
+                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10"
+              >
+                回転カウンタを 0 に
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClear('both');
+                  setClearMenuOpen(false);
+                }}
+                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#e07065] hover:bg-[#c24136]/20"
+              >
+                すべてクリア
+              </button>
+            </div>
+          )}
+
+          {/* Row 1: View Mode (外観 / 透視 / 分解) + compact slider + Camera reset */}
+          <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-white/8 pb-2.5">
+            <div className="flex items-center gap-0.5 rounded-lg bg-[#101114] p-0.5 border border-white/5">
+              {(
+                [
+                  { id: 'solid', label: '外観' },
+                  { id: 'xray', label: '透視' },
+                  { id: 'exploded', label: '分解' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onSelectViewStyle(tab.id)}
+                  className={`min-h-[32px] whitespace-nowrap shrink-0 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                    viewStyle === tab.id
+                      ? 'bg-[#2e3138] text-[#edeae3]'
+                      : 'text-[#9e988c] hover:text-[#edeae3]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {viewStyle === 'xray' && (
+              <div className="flex flex-1 items-center gap-2 px-1">
+                <span className="hidden text-[10px] text-[#a8a298] sm:inline whitespace-nowrap">
+                  透明度
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={cutaway}
+                  onChange={(e) => onChangeCutaway(Number(e.target.value))}
+                  aria-label="外装の透明度"
+                  className="curta-range w-full"
+                />
+              </div>
+            )}
+
+            {viewStyle === 'exploded' && (
+              <div className="flex flex-1 items-center gap-2 px-1">
+                <span className="hidden text-[10px] text-[#a8a298] sm:inline whitespace-nowrap">
+                  分解幅
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={exploded}
+                  onChange={(e) => onChangeExploded(Number(e.target.value))}
+                  aria-label="分解度"
+                  className="curta-range w-full"
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onResetCamera}
+              title="視点をリセット"
+              aria-label="視点をリセット"
+              className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#22252b] px-2.5 text-[11px] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3]"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span className="whitespace-nowrap">視点</span>
+            </button>
+          </div>
+
+          {/* Row 2: 8-digit Setting Sliders (セットレバー) */}
+          <div className="mb-2.5">
+            <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px]">
+              <span className="text-[#a8a298]">
+                セットレバー入力
+                <span className="ml-2 font-mono-tabular text-[#edeae3]">
+                  {inputValue.toLocaleString('ja-JP')}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={onClearSliders}
+                className="text-[11px] text-[#a8a298] hover:text-[#d4a24c] transition-colors whitespace-nowrap"
+              >
+                入力を0に戻す
+              </button>
+            </div>
+
+            <div className="grid grid-cols-8 gap-1">
+              {Array.from({ length: SLIDER_COUNT }).map((_, colIdx) => {
+                // Visual left-to-right: digit 7 (10^7) -> digit 0 (ones)
+                const sliderIdx = SLIDER_COUNT - 1 - colIdx;
+                const val = sliders[sliderIdx] ?? 0;
+                const isActivePlace = sliderIdx === carriagePos - 1;
+                return (
+                  <div
+                    key={sliderIdx}
+                    className={`flex flex-col items-center rounded-lg border py-0.5 transition-colors ${
+                      isActivePlace
+                        ? 'border-[#d4a24c]/45 bg-[#24231d]'
+                        : 'border-white/8 bg-[#121316]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onChangeSlider(sliderIdx, (val + 1) % 10)}
+                      aria-label={`${10 ** sliderIdx}の位を増やす`}
+                      className="flex h-6 w-full items-center justify-center text-[#9e988c] active:text-[#d4a24c] hover:text-[#edeae3]"
+                    >
+                      <ChevronUp className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSlider(sliderIdx, (val + 1) % 10)}
+                      className="font-mono-tabular flex h-7 w-full items-center justify-center text-sm font-semibold text-[#edeae3]"
+                      aria-label={`${10 ** sliderIdx}の位は ${val}`}
+                    >
+                      {val}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSlider(sliderIdx, (val + 9) % 10)}
+                      aria-label={`${10 ** sliderIdx}の位を減らす`}
+                      className="flex h-6 w-full items-center justify-center text-[#9e988c] active:text-[#d4a24c] hover:text-[#edeae3]"
+                    >
+                      <ChevronDown className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 3: Primary Tactile Action Controls (thumb-zone >= 48px) */}
+          <div className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-1.5 sm:gap-2">
+            {/* + / - Lift Lever Toggle */}
+            <button
+              type="button"
+              onClick={onToggleSubtract}
+              aria-pressed={isSubtractMode}
+              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-3 transition-all active:scale-[0.97] ${
+                isSubtractMode
+                  ? 'border-[#d65b4f] bg-[#6e241e] text-[#fcebe9]'
+                  : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
+              }`}
+            >
+              <span className="font-mono-tabular text-sm font-bold leading-none">
+                {isSubtractMode ? '−' : '+'}
+              </span>
+              <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
+                {isSubtractMode ? '引き上げ' : '通常'}
+              </span>
+            </button>
+
+            {/* Primary Crank Turn CTA */}
+            <button
+              type="button"
+              onClick={onTurnCrank}
+              className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-all active:scale-[0.98] shadow-[0_4px_14px_rgba(0,0,0,0.4)] ${
+                isSubtractMode
+                  ? 'bg-[#b9342a] text-[#fff6f4] hover:bg-[#c83c32]'
+                  : 'bg-[#d4a24c] text-[#141518] hover:bg-[#dfae5a]'
+              }`}
+            >
+              <RotateCw
+                className={`h-4 w-4 transition-transform duration-500 ${
+                  isTurning ? 'rotate-[360deg]' : ''
+                }`}
+              />
+              <span className="whitespace-nowrap">ハンドルを回す</span>
+            </button>
+
+            {/* Carriage Shift (<< / >>) */}
+            <div className="flex items-center rounded-xl border border-white/12 bg-[#23262d] p-0.5">
+              <button
+                type="button"
+                onClick={() => onShiftCarriage(1)}
+                disabled={carriagePos >= MAX_CARRIAGE}
+                aria-label="桁を10倍へシフト"
+                title="桁を左へ（×10）"
+                className="flex h-[42px] w-8 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="font-mono-tabular hidden px-1 text-[10px] text-[#c8c2b6] sm:inline whitespace-nowrap">
+                ×{multiplier >= 1000 ? `${multiplier / 1000}k` : multiplier}
+              </span>
+              <button
+                type="button"
+                onClick={() => onShiftCarriage(-1)}
+                disabled={carriagePos <= 1}
+                aria-label="桁を1/10へシフト"
+                title="桁を右へ（÷10）"
+                className="flex h-[42px] w-8 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Clear Ring Lever trigger */}
+            <button
+              type="button"
+              onClick={() => setClearMenuOpen((o) => !o)}
+              aria-expanded={clearMenuOpen}
+              aria-label="クリアメニュー"
+              title="クリアレバー"
+              className="flex min-h-[48px] w-11 flex-col items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97]"
+            >
+              {clearMenuOpen ? (
+                <RotateCcw className="h-4 w-4 text-[#d4a24c]" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              <span className="mt-0.5 text-[9px] leading-none">消去</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

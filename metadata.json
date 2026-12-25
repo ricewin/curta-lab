@@ -1,0 +1,6 @@
+{
+  "name": "クルタ計算機 3D",
+  "description": "1940年代の名機「クルタ計算機 Type I」を3Dグラフィックと心地よい操作音で精密再現したスマホアプリ。歯車が噛み合って動く透視・分解ビューと、歴史や仕組みを学べる学習モードを搭載。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

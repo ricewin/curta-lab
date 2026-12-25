@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Shippori Mincho", serif;
+  --font-sans: "Zen Kaku Gothic New", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #141518;
+  color: #edeae3;
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom slim retro range slider */
+input[type="range"].curta-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 28px;
+}
+
+input[type="range"].curta-range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: rgba(237, 234, 227, 0.2);
+  border-radius: 999px;
+}
+
+input[type="range"].curta-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #d4a24c;
+  border: 2px solid #1c1e22;
+  margin-top: -6.5px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].curta-range::-webkit-slider-thumb:active {
+  transform: scale(1.18);
+}
+
+input[type="range"].curta-range::-moz-range-track {
+  height: 3px;
+  background: rgba(237, 234, 227, 0.2);
+  border-radius: 999px;
+}
+
+input[type="range"].curta-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #d4a24c;
+  border: 2px solid #1c1e22;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+/* Subtle custom scrollbar for learning sheet */
+.curta-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 162, 76, 0.35) transparent;
+}
+
+.curta-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.curta-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.curta-scroll::-webkit-scrollbar-thumb {
+  background: rgba(212, 162, 76, 0.35);
+  border-radius: 999px;
+}
+
+/* Safe area spacing on mobile devices */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.625rem, env(safe-area-inset-top));
+}
