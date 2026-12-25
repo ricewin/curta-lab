@@ -388,6 +388,19 @@ export default function App() {
         </div>
       )}
 
+      {/* 3D model credit (used with the creator's permission) */}
+      <div className="fixed left-3 top-28 z-10 text-[10px] leading-relaxed text-[#a8a298]/70">
+        3Dモデル:{' '}
+        <a
+          href="https://grabcad.com/library/curta-type-i-1"
+          target="_blank"
+          rel="noreferrer"
+          className="underline decoration-white/20 underline-offset-2 transition-colors hover:text-[#d4a24c]"
+        >
+          Darren Lee（GrabCAD）
+        </a>
+      </div>
+
       {/* Mode-specific collapsible bottom sheet */}
       {mode === 'calc' ? (
         <CalculatorDock

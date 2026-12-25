@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildCurtaModel, type CurtaModelRig } from '../engine/curtaModel';
+import type { CurtaModelRig } from '../engine/curtaModel';
+import { buildStepCurtaModel } from '../engine/curtaStepModel';
 import { createCurtaTextures } from '../engine/textures';
 import type {
   CameraPreset,
@@ -175,7 +176,7 @@ export function CurtaViewport({
 
     // Procedural textures & Curta Type I model
     const textures = createCurtaTextures(renderer.capabilities.getMaxAnisotropy());
-    const rig = buildCurtaModel(textures);
+    const rig = buildStepCurtaModel(textures, () => requestRenderRef.current?.());
     rigRef.current = rig;
     scene.add(rig.root);
 
