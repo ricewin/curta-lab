@@ -232,14 +232,25 @@ export function buildStepCurtaModel(
       return mesh;
     };
     // Crank: STEP z 82..107mm -> y 3.25..4.24
-    addProxy(new THREE.CylinderGeometry(0.82, 0.82, 1.0, 20), [0, 3.78, 0], { interactType: 'crank' });
+    addProxy(
+      new THREE.CylinderGeometry(0.82, 0.82, 1.0, 20),
+      [0, 3.78, 0],
+      { interactType: 'crank' },
+      crank,
+    );
     // Carriage ring: STEP z 60..82mm -> y 2.38..3.25
-    addProxy(new THREE.CylinderGeometry(1.14, 1.14, 0.8, 28), [0, 2.92, 0], { interactType: 'carriage' });
+    addProxy(
+      new THREE.CylinderGeometry(1.14, 1.14, 0.8, 28),
+      [0, 2.92, 0],
+      { interactType: 'carriage' },
+      carriage,
+    );
     // Clearing lever plate centre: STEP (-16.7, 15.5, 82.6)mm -> three (x, z, -y)
     addProxy(
       new THREE.BoxGeometry(1.1, 0.3, 0.7),
       [-16.7 * MM, 82.6 * MM, -15.5 * MM],
       { interactType: 'clear' },
+      clear,
     );
     const sliderProxies: THREE.Mesh[] = [];
     SLIDER_ANGLES_DEG.forEach((deg, i) => {
@@ -250,6 +261,7 @@ export function buildStepCurtaModel(
         new THREE.BoxGeometry(0.3, 0.62, 0.3),
         [Math.cos(a) * r, 40.6 * MM, -Math.sin(a) * r],
         { interactType: 'slider', sliderIndex: i },
+        sliders[i],
       );
       sliderProxies.push(proxy);
     });
@@ -359,8 +371,6 @@ export function buildStepCurtaModel(
       const a = THREE.MathUtils.degToRad(SLIDER_ANGLES_DEG[i]);
       const radial = currentExploded * 0.16;
       g.sliders[i].position.set(Math.cos(a) * radial, dy, -Math.sin(a) * radial);
-      const proxy = g.sliderProxies[i];
-      if (proxy) proxy.position.y = 40.6 * MM + dy;
     }
 
     // Subtract lift
