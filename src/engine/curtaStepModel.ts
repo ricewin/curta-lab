@@ -73,6 +73,9 @@ const HIGHLIGHT_NODES: Record<string, string[]> = {
   crank: ['crank_handle', 'main_shaft'],
   carriage: ['carriage_core', 'shell_carriage'],
   registers: [
+    'carry_mech',
+    'drum_upper',
+    'clear_lever',
     ...Array.from({ length: RESULT_DIGITS }, (_, i) => `dial_result_${i}`),
     ...Array.from({ length: COUNTER_DIGITS }, (_, i) => `dial_counter_${i}`),
     'carry_mech',
