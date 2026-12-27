@@ -85,6 +85,7 @@ interface RigNode {
   baseQuat: THREE.Quaternion;
   explode: THREE.Vector3;
   mats: THREE.MeshStandardMaterial[];
+  meshes: THREE.Mesh[];
 }
 
 export function buildStepCurtaModel(
@@ -109,7 +110,6 @@ export function buildStepCurtaModel(
     // Centre the slider arc (model angles 0..-140deg) toward the camera.
     model.rotation.y = THREE.MathUtils.degToRad(-20);
     model.add(scene);
-    root.add(model);
 
     // Manifest children in declaration order
     const childrenOf = new Map<string, string[]>();
@@ -164,57 +164,47 @@ export function buildStepCurtaModel(
         baseQuat: obj.quaternion.clone(),
         explode: new THREE.Vector3(...def.explode),
         mats,
+        meshes: meshChildren,
       });
       semanticChildren.forEach((child, i) => assign(child, expected[i]));
     };
 
-    if (scene.children.length !== 1) throw new Error('expected single GLB root');
-    assign(scene.children[0], 'curta');
+    try {
+      if (scene.children.length !== 1) throw new Error('expected single GLB root');
+      assign(scene.children[0], 'curta');
 
-    // Tap proxies (same layout as the previous rig; model units, not mm)
-    const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
-    materials.push(proxyMat);
-    const proxyRoot = new THREE.Group();
-    proxyRoot.rotation.y = model.rotation.y;
-    root.add(proxyRoot);
-    const proxies: THREE.Object3D[] = [];
-    const addProxy = (
-      geo: THREE.BufferGeometry,
-      pos: [number, number, number],
-      data: Record<string, unknown>,
-    ) => {
-      geometries.push(geo);
-      const mesh = new THREE.Mesh(geo, proxyMat);
-      mesh.position.set(...pos);
-      mesh.userData = data;
-      proxyRoot.add(mesh);
-      proxies.push(mesh);
-      return mesh;
-    };
-    addProxy(new THREE.CylinderGeometry(0.82, 0.82, 1.0, 20), [0, 3.78, 0], {
-      interactType: 'crank',
-    });
-    addProxy(new THREE.CylinderGeometry(1.14, 1.14, 0.8, 28), [0, 2.92, 0], {
-      interactType: 'carriage',
-    });
-    // Clearing lever ring centre ~ model (-16.7, 15.5, 82.6)mm -> (x, z, -y)
-    addProxy(
-      new THREE.BoxGeometry(1.1, 0.3, 0.7),
-      [-16.7 * MM, 82.6 * MM, -15.5 * MM],
-      { interactType: 'clear' },
-    );
-    for (let i = 0; i < SLIDER_COUNT; i++) {
-      const pivot = MANIFEST.nodes[`lever_${i}`].pivot;
-      addProxy(
-        new THREE.BoxGeometry(0.3, 0.9, 0.3),
-        [pivot[0] * MM, 40.6 * MM, -pivot[1] * MM],
-        { interactType: 'slider', sliderIndex: i },
-      );
+      const semanticInteractables: THREE.Object3D[] = [];
+      const addSemanticMeshes = (
+        names: string[],
+        data: Record<string, unknown>,
+      ) => {
+        names.forEach((name) => {
+          const node = result.get(name);
+          if (!node) throw new Error(`missing interaction node: ${name}`);
+          node.meshes.forEach((mesh) => {
+            mesh.userData = data;
+            semanticInteractables.push(mesh);
+          });
+        });
+      };
+
+      addSemanticMeshes(['crank_handle', 'main_shaft'], { interactType: 'crank' });
+      addSemanticMeshes(['carriage_core', 'shell_carriage'], { interactType: 'carriage' });
+      addSemanticMeshes(['clear_lever'], { interactType: 'clear' });
+      for (let i = 0; i < SLIDER_COUNT; i++) {
+        addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
+      }
+
+      root.add(model);
+      interactables.length = 0;
+      interactables.push(...semanticInteractables);
+      return result;
+    } catch (err) {
+      root.remove(model);
+      interactables.length = 0;
+      interactables.push(...fallback.interactables);
+      throw err;
     }
-    interactables.length = 0;
-    interactables.push(...proxies);
-
-    return result;
   };
 
   const loader = new GLTFLoader();
