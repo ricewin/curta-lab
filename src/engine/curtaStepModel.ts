@@ -10,59 +10,88 @@ import {
 } from './curtaMath';
 import type { CurtaTexturePack } from './textures';
 import type { HighlightPart } from '../types/curta';
-// Real Curta Type I CAD (STEP, 503 parts) tessellated, grouped by function,
-// simplified + meshopt-compressed with gltfpack (283k tris, 867KB GLB).
-// Embedded as base64 text so it can live in the repo without binary assets.
-import curtaModelB64 from '../assets/curtaModel.b64.txt?raw';
+// Semantic-rig Curta asset derived from Darren Lee's GrabCAD model
+// (permission granted; see README credit): ~537k tris, 2.0MB GLB
+// (meshopt + quantization, normals included) + JSON manifest describing
+// the node tree, pivots, motions, explode offsets and learning groups.
+// Nodes are matched to the manifest by tree shape (DFS order) with a
+// mismatch guard; pivots in the GLB match the manifest.
+// The model lives in public/models/ as base64 text and is fetched lazily
+// so it stays out of the initial JS bundle; the procedural model is shown
+// until it arrives (and remains as fallback if the fetch fails). Base64
+// text is used because the repository update path only accepts UTF-8.
+import manifestJson from '../assets/curta.manifest.json';
 
-/**
- * CurtaModelRig backed by the real STEP CAD model.
- *
- * Node groups baked into the asset (see build script notes in PR):
- *  - housing / carriageShell: exterior shell (faded in xray view)
- *  - crank: crank arm + knob + main shaft (rotates, lifts for subtract)
- *  - drum: stepped drum body (rotates with crank)
- *  - carriageMech + carriageShell + dial0..16: upper carriage (step rotation)
- *  - slider0..7: setting slider levers (slider0 = ones place, vertical travel)
- *  - dial0..16: numeral wheels (pivot at wheel centre, radial axis)
- *  - clear: clearing lever plate (sweep animation)
- *  - static: everything else
- *
- * The procedural model is shown until the CAD model finishes decoding,
- * and remains as a fallback if loading fails.
- */
+const CURTA_MODEL_URL = `${import.meta.env.BASE_URL}models/curta.glb.b64.txt`;
 
-// Slider lever centres in STEP coordinates (mm), slider0 = ones place.
-// Angles measured atan2(y, x); converted below to three.js space.
-const SLIDER_ANGLES_DEG = [0, -18.8, -39.7, -60.8, -81.5, -98.5, -119.2, -140.3];
-const MM = 2.1 / 53; // asset scale: body diameter 53mm -> 2.1 units
-const SLIDER_TRAVEL_PER_DIGIT = 2.55 * MM; // ~2.55mm per digit step
-const CARRIAGE_STEP_RAD = THREE.MathUtils.degToRad(20);
-
-// Dial node indices (sorted by STEP angle descending in the asset) mapped to
-// register digits. Result ones wheel sits at STEP angle 0deg; higher result
-// digits proceed toward negative angles, counter digits toward positive.
-const RESULT_DIAL_NODES = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0];
-const COUNTER_DIAL_NODES = [6, 5, 4, 3, 2, 1];
-
-interface StepGroups {
-  model: THREE.Group;
-  housingMats: THREE.MeshStandardMaterial[];
-  crank: THREE.Group;
-  drum: THREE.Group;
-  carriage: THREE.Group;
-  clear: THREE.Group;
-  sliders: THREE.Group[];
-  sliderProxies: THREE.Mesh[];
-  dials: { mesh: THREE.Mesh; axis: THREE.Vector3 }[];
-  highlightMats: Record<string, THREE.MeshStandardMaterial[]>;
+function decodeBase64(text: string): ArrayBuffer {
+  const binary = atob(text.replace(/\s/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }
 
-function decodeBase64(b64: string): ArrayBuffer {
-  const bin = atob(b64.replace(/\s/g, ''));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes.buffer;
+interface ManifestNode {
+  parent: string | null;
+  label: string;
+  pivot: [number, number, number];
+  motion: {
+    type: 'rotate' | 'translate';
+    axis: [number, number, number];
+    degPerTurn?: number;
+    degPerStep?: number;
+    degPerDigit?: number;
+    perDigit?: number;
+    range?: [number, number];
+  } | null;
+  explode: [number, number, number];
+  tap: boolean;
+  parts: [string, number][];
+}
+
+const MANIFEST = manifestJson as unknown as {
+  units: string;
+  upAxis: string;
+  nodes: Record<string, ManifestNode>;
+  learning: Record<string, string[]>;
+};
+
+// App units: body diameter 53mm -> 2.1 units. GLB root converts mm -> m,
+// so the wrapper scale is (2.1 / 53) * 1000.
+const MODEL_SCALE = (2.1 / 53) * 1000;
+const MM = 2.1 / 53;
+// Manifest explode offsets are large (up to 130mm); damp them so the
+// exploded view stays in frame.
+const EXPLODE_FACTOR = 0.20; // trial4: keep crank knob in frame when exploded
+
+const HIGHLIGHT_NODES: Record<string, string[]> = {
+  drum: ['drum', 'drum_upper', 'carry_mech'],
+  sliders: [
+    ...Array.from({ length: SLIDER_COUNT }, (_, i) => `lever_${i}`),
+    ...Array.from({ length: SLIDER_COUNT }, (_, i) => `regdrum_${i}`),
+  ],
+  crank: ['crank_handle', 'main_shaft'],
+  carriage: ['carriage_core', 'shell_carriage'],
+  registers: [
+    'carry_mech',
+    'drum_upper',
+    'clear_lever',
+    ...Array.from({ length: RESULT_DIGITS }, (_, i) => `dial_result_${i}`),
+    ...Array.from({ length: COUNTER_DIGITS }, (_, i) => `dial_counter_${i}`),
+    'carry_mech',
+    'drum_upper',
+    'clear_lever',
+  ],
+  clear: ['clear_lever'],
+};
+
+interface RigNode {
+  obj: THREE.Object3D;
+  basePos: THREE.Vector3; // pivot (mm, model space)
+  baseQuat: THREE.Quaternion;
+  explode: THREE.Vector3;
+  mats: THREE.MeshStandardMaterial[];
+  meshes: THREE.Mesh[];
 }
 
 export function buildStepCurtaModel(
@@ -70,241 +99,153 @@ export function buildStepCurtaModel(
   onReady?: () => void,
 ): CurtaModelRig {
   const root = new THREE.Group();
-  root.name = 'CurtaTypeI-Step';
+  root.name = 'CurtaTypeI-Manifest';
 
-  // Procedural placeholder / fallback
   const fallback = buildCurtaModel(textures);
   root.add(fallback.root);
   const interactables: THREE.Object3D[] = [...fallback.interactables];
 
-  let groups: StepGroups | null = null;
+  let nodes: Map<string, RigNode> | null = null;
   let disposed = false;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
-  const makeMat = (roughness: number, metalness: number) => {
-    const m = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness,
-      metalness,
-      transparent: true,
-      opacity: 1,
-    });
-    materials.push(m);
-    return m;
-  };
-
-  const setupGroups = (scene: THREE.Group): StepGroups => {
+  const setup = (scene: THREE.Group): Map<string, RigNode> => {
     const model = new THREE.Group();
-    // Centre the slider arc (STEP angles 0..-140deg) toward the camera (+Z).
+    model.scale.setScalar(MODEL_SCALE);
+    // Centre the slider arc (model angles 0..-140deg) toward the camera.
     model.rotation.y = THREE.MathUtils.degToRad(-20);
+    model.add(scene);
 
-    // gltfpack stores dequantization transforms on ancestor nodes; bake each
-    // mesh's world transform into its geometry before reparenting by group.
-    scene.updateMatrixWorld(true);
-    const byPrefix = new Map<string, THREE.Mesh[]>();
-    scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.geometry = mesh.geometry.clone();
-        // Quantized attributes (uint16 positions / int8 normals) must be
-        // converted to float first, otherwise applyMatrix4 writes floats
-        // back into integer arrays and destroys the geometry.
-        const posAttr = mesh.geometry.getAttribute('position');
-        // Meshopt-decoded positions may be padded to vec4 stride
-        const stride = Math.round(posAttr.array.length / posAttr.count);
-        const posArr = new Float32Array(posAttr.count * 3);
-        for (let i = 0; i < posAttr.count; i++) {
-          posArr[i * 3] = posAttr.array[i * stride];
-          posArr[i * 3 + 1] = posAttr.array[i * stride + 1];
-          posArr[i * 3 + 2] = posAttr.array[i * stride + 2];
-        }
-        mesh.geometry.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-        const normAttr = mesh.geometry.getAttribute('normal');
-        if (normAttr) {
-          const scale = normAttr.normalized ? 1 / 127 : 1;
-          const arr = new Float32Array(normAttr.array.length);
-          for (let i = 0; i < arr.length; i++) arr[i] = normAttr.array[i] * scale;
-          mesh.geometry.setAttribute('normal', new THREE.BufferAttribute(arr, 3));
-        }
-        mesh.geometry.applyMatrix4(mesh.matrixWorld);
-        mesh.geometry.computeVertexNormals();
-        mesh.position.set(0, 0, 0);
-        mesh.quaternion.identity();
-        mesh.scale.set(1, 1, 1);
-        // gltfpack puts the name on a parent node; the mesh child is unnamed
-        const rawName = mesh.parent?.name && mesh.parent.name !== 'Scene' ? mesh.parent.name : mesh.name;
-        const key = rawName.replace(/_\d+$/, '');
-        if (!byPrefix.has(key)) byPrefix.set(key, []);
-        byPrefix.get(key)!.push(mesh);
-        geometries.push(mesh.geometry);
+    // Manifest children in declaration order
+    const childrenOf = new Map<string, string[]>();
+    for (const [name, def] of Object.entries(MANIFEST.nodes)) {
+      if (def.parent) {
+        if (!childrenOf.has(def.parent)) childrenOf.set(def.parent, []);
+        childrenOf.get(def.parent)!.push(name);
       }
-    });
-
-    const highlightMats: Record<string, THREE.MeshStandardMaterial[]> = {
-      drum: [], sliders: [], crank: [], carriage: [], registers: [], clear: [],
-    };
-    const housingMats: THREE.MeshStandardMaterial[] = [];
-
-    const collect = (
-      parent: THREE.Group,
-      keys: string[],
-      mat: THREE.MeshStandardMaterial,
-      highlightKey?: string,
-    ) => {
-      keys.forEach((key) => {
-        (byPrefix.get(key) ?? []).forEach((mesh) => {
-          mesh.material = mat;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          parent.add(mesh);
-        });
-      });
-      if (highlightKey) highlightMats[highlightKey].push(mat);
-    };
-
-    const staticGroup = new THREE.Group();
-    const housingGroup = new THREE.Group();
-    const carriage = new THREE.Group();
-    const crank = new THREE.Group();
-    const drum = new THREE.Group();
-    const clear = new THREE.Group();
-
-    const housingMat = makeMat(0.62, 0.25);
-    const shellMat = makeMat(0.55, 0.3);
-    housingMats.push(housingMat, shellMat);
-    collect(housingGroup, ['housing'], housingMat);
-    collect(carriage, ['carriageShell'], shellMat, 'carriage');
-    collect(carriage, ['carriageMech'], makeMat(0.42, 0.6), 'carriage');
-    collect(crank, ['crank'], makeMat(0.35, 0.7), 'crank');
-    collect(drum, ['drum'], makeMat(0.4, 0.65), 'drum');
-    collect(clear, ['clear'], makeMat(0.45, 0.55), 'clear');
-    collect(staticGroup, ['static'], makeMat(0.48, 0.55));
-
-    const sliders: THREE.Group[] = [];
-    const sliderMat = makeMat(0.45, 0.5);
-    highlightMats.sliders.push(sliderMat);
-    for (let i = 0; i < SLIDER_COUNT; i++) {
-      const g = new THREE.Group();
-      collect(g, [`slider${i}`], sliderMat);
-      sliders.push(g);
-      model.add(g);
     }
 
-    const dialMat = makeMat(0.5, 0.35);
-    highlightMats.registers.push(dialMat);
-    const dials: StepGroups['dials'] = [];
-    for (let j = 0; j < RESULT_DIGITS + COUNTER_DIGITS; j++) {
-      const meshes = byPrefix.get(`dial${j}`) ?? [];
-      meshes.forEach((mesh) => {
-        mesh.material = dialMat;
+    const result = new Map<string, RigNode>();
+
+    const assign = (obj: THREE.Object3D, name: string) => {
+      const def = MANIFEST.nodes[name];
+      if (!def) throw new Error(`manifest node missing: ${name}`);
+      obj.name = name;
+      // GLTFLoader turns multi-primitive meshes into a Group of Meshes, so
+      // the mesh container is not always a Mesh. In the GLB, semantic
+      // children come first and the (single) mesh container last.
+      const expected = childrenOf.get(name) ?? [];
+      const semanticChildren = obj.children.slice(0, expected.length);
+      const meshContainers = obj.children.slice(expected.length);
+      if (meshContainers.length > 1) {
+        throw new Error(`tree mismatch at ${name}: ${meshContainers.length} mesh containers`);
+      }
+      const meshChildren: THREE.Mesh[] = [];
+      meshContainers.forEach((c) =>
+        c.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) meshChildren.push(o as THREE.Mesh);
+        }),
+      );
+      const mats: THREE.MeshStandardMaterial[] = [];
+      meshChildren.forEach((mesh) => {
+        mesh.name = `${name}__mesh`;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        // Re-pivot at the wheel centre so it can rotate about its radial axis
-        mesh.geometry.computeBoundingBox();
-        const centre = mesh.geometry.boundingBox!.getCenter(new THREE.Vector3());
-        mesh.geometry.translate(-centre.x, -centre.y, -centre.z);
-        mesh.position.copy(centre);
-        carriage.add(mesh);
-        const axis = new THREE.Vector3(centre.x, 0, centre.z).normalize();
-        dials[j] = { mesh, axis };
+        geometries.push(mesh.geometry);
+        const src = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const cloned = src.map((m) => {
+          const c = (m as THREE.MeshStandardMaterial).clone();
+          c.transparent = true;
+          c.opacity = 1;
+          materials.push(c);
+          mats.push(c);
+          return c;
+        });
+        mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
       });
+      result.set(name, {
+        obj,
+        basePos: obj.position.clone(),
+        baseQuat: obj.quaternion.clone(),
+        explode: new THREE.Vector3(...def.explode),
+        mats,
+        meshes: meshChildren,
+      });
+      semanticChildren.forEach((child, i) => assign(child, expected[i]));
+    };
+
+    try {
+      if (scene.children.length !== 1) throw new Error('expected single GLB root');
+      assign(scene.children[0], 'curta');
+
+      const semanticInteractables: THREE.Object3D[] = [];
+      const addSemanticMeshes = (
+        names: string[],
+        data: Record<string, unknown>,
+      ) => {
+        names.forEach((name) => {
+          const node = result.get(name);
+          if (!node) throw new Error(`missing interaction node: ${name}`);
+          node.meshes.forEach((mesh) => {
+            mesh.userData = data;
+            semanticInteractables.push(mesh);
+          });
+        });
+      };
+
+      addSemanticMeshes(['crank_handle', 'main_shaft'], { interactType: 'crank' });
+      addSemanticMeshes(['carriage_core', 'shell_carriage'], { interactType: 'carriage' });
+      addSemanticMeshes(['clear_lever'], { interactType: 'clear' });
+      for (let i = 0; i < SLIDER_COUNT; i++) {
+        addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
+      }
+
+      root.add(model);
+      interactables.length = 0;
+      interactables.push(...semanticInteractables);
+      return result;
+    } catch (err) {
+      root.remove(model);
+      interactables.length = 0;
+      interactables.push(...fallback.interactables);
+      throw err;
     }
-
-    model.add(staticGroup, housingGroup, carriage, crank, drum, clear);
-
-    // Invisible tap proxies (raycast targets matching the procedural rig API)
-    const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
-    materials.push(proxyMat);
-    const proxies: THREE.Object3D[] = [];
-    const addProxy = (
-      geo: THREE.BufferGeometry,
-      pos: [number, number, number],
-      data: Record<string, unknown>,
-      parent: THREE.Object3D = model,
-    ) => {
-      geometries.push(geo);
-      const mesh = new THREE.Mesh(geo, proxyMat);
-      mesh.position.set(...pos);
-      mesh.userData = data;
-      parent.add(mesh);
-      proxies.push(mesh);
-      return mesh;
-    };
-    // Crank: STEP z 82..107mm -> y 3.25..4.24
-    addProxy(
-      new THREE.CylinderGeometry(0.82, 0.82, 1.0, 20),
-      [0, 3.78, 0],
-      { interactType: 'crank' },
-      crank,
-    );
-    // Carriage ring: STEP z 60..82mm -> y 2.38..3.25
-    addProxy(
-      new THREE.CylinderGeometry(1.14, 1.14, 0.8, 28),
-      [0, 2.92, 0],
-      { interactType: 'carriage' },
-      carriage,
-    );
-    // Clearing lever plate centre: STEP (-16.7, 15.5, 82.6)mm -> three (x, z, -y)
-    addProxy(
-      new THREE.BoxGeometry(1.1, 0.3, 0.7),
-      [-16.7 * MM, 82.6 * MM, -15.5 * MM],
-      { interactType: 'clear' },
-      clear,
-    );
-    const sliderProxies: THREE.Mesh[] = [];
-    SLIDER_ANGLES_DEG.forEach((deg, i) => {
-      const a = THREE.MathUtils.degToRad(deg);
-      const r = 24 * MM;
-      // STEP (cos a, sin a) -> three (x, -y) in XZ plane
-      const proxy = addProxy(
-        new THREE.BoxGeometry(0.3, 0.62, 0.3),
-        [Math.cos(a) * r, 40.6 * MM, -Math.sin(a) * r],
-        { interactType: 'slider', sliderIndex: i },
-        sliders[i],
-      );
-      sliderProxies.push(proxy);
-    });
-
-    interactables.length = 0;
-    interactables.push(...proxies);
-
-    return {
-      model, housingMats, crank, drum, carriage, clear,
-      sliders, sliderProxies, dials, highlightMats,
-    };
   };
 
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  loader.parse(
-    decodeBase64(curtaModelB64),
-    '',
-    (gltf) => {
+  fetch(CURTA_MODEL_URL)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${CURTA_MODEL_URL}`);
+      return res.text();
+    })
+    .then((text) => decodeBase64(text))
+    .then((buffer) => loader.parseAsync(buffer, ''))
+    .then((gltf) => {
       if (disposed) return;
       try {
-        groups = setupGroups(gltf.scene);
+        nodes = setup(gltf.scene);
         root.remove(fallback.root);
-        root.add(groups.model);
         onReady?.();
       } catch (err) {
-        console.warn('[curta] STEP model setup failed, keeping procedural model', err);
-        groups = null;
+        console.warn('[curta] manifest model setup failed, keeping procedural', err);
+        nodes = null;
       }
-    },
-    (err) => {
-      console.warn('[curta] STEP model load failed, keeping procedural model', err);
-    },
-  );
+    })
+    .catch((err) => {
+      console.warn('[curta] manifest model load failed, keeping procedural', err);
+    });
 
-  // ---- Animation state (mirrors the procedural rig) ----
+  // ---- Animation state ----
   let targetSliders = new Array(SLIDER_COUNT).fill(0);
   const currentSliders = new Array(SLIDER_COUNT).fill(0);
   let targetResultDigits = valueToDigits(0, RESULT_DIGITS);
   let targetCounterDigits = valueToDigits(0, COUNTER_DIGITS);
-  const currentDialAngles = new Array(RESULT_DIGITS + COUNTER_DIGITS).fill(0);
+  const currentResultDigits = new Array(RESULT_DIGITS).fill(0);
+  const currentCounterDigits = new Array(COUNTER_DIGITS).fill(0);
   let targetCarriagePos = 1;
-  let currentCarriageAngle = 0;
+  let currentCarriageStep = 0;
   let targetSubtract = false;
   let currentLift = 0;
   let targetCutaway = 0;
@@ -344,58 +285,56 @@ export function buildStepCurtaModel(
     clearProgress = 0;
   };
 
-  const dampDigitAngle = (current: number, targetDigit: number, lambda: number, dt: number) => {
-    const targetA = (targetDigit / 10) * Math.PI * 2;
-    const twoPi = Math.PI * 2;
-    let diff = ((targetA - current) % twoPi + twoPi) % twoPi;
-    if (diff > Math.PI) diff -= twoPi;
+  // Damp a digit value along the shortest rotational path (mod 10)
+  const dampDigit = (current: number, target: number, lambda: number, dt: number) => {
+    let diff = (((target - current) % 10) + 10) % 10;
+    if (diff > 5) diff -= 10;
     return current + diff * (1 - Math.exp(-lambda * dt));
   };
 
   const _black = new THREE.Color(0x000000);
   const _gold = new THREE.Color(0x6e4e18);
+  const _axis = new THREE.Vector3();
   const _quat = new THREE.Quaternion();
+  const DEG = Math.PI / 180;
 
   const update: CurtaModelRig['update'] = (dt) => {
     const safeDt = Math.min(dt, 0.05);
     let moving = fallback.update(dt);
-    if (!groups) return moving;
+    if (!nodes) return moving;
     moving = false;
-    const g = groups;
+    const n = (name: string) => nodes!.get(name)!;
 
-    // Sliders travel downward as the digit increases
     for (let i = 0; i < SLIDER_COUNT; i++) {
       currentSliders[i] = THREE.MathUtils.damp(currentSliders[i], targetSliders[i], 16, safeDt);
       if (Math.abs(currentSliders[i] - targetSliders[i]) > 0.004) moving = true;
-      const dy = -currentSliders[i] * SLIDER_TRAVEL_PER_DIGIT;
-      const a = THREE.MathUtils.degToRad(SLIDER_ANGLES_DEG[i]);
-      const radial = currentExploded * 0.16;
-      g.sliders[i].position.set(Math.cos(a) * radial, dy, -Math.sin(a) * radial);
+    }
+    for (let i = 0; i < RESULT_DIGITS; i++) {
+      const next = dampDigit(currentResultDigits[i], targetResultDigits[i], 10, safeDt);
+      if (Math.abs(next - currentResultDigits[i]) > 0.002) moving = true;
+      currentResultDigits[i] = next;
+    }
+    for (let i = 0; i < COUNTER_DIGITS; i++) {
+      const next = dampDigit(currentCounterDigits[i], targetCounterDigits[i], 10, safeDt);
+      if (Math.abs(next - currentCounterDigits[i]) > 0.002) moving = true;
+      currentCounterDigits[i] = next;
     }
 
-    // Subtract lift
     const liftTarget = targetSubtract ? 1 : 0;
     currentLift = THREE.MathUtils.damp(currentLift, liftTarget, 14, safeDt);
     if (Math.abs(currentLift - liftTarget) > 0.003) moving = true;
 
-    // Carriage step rotation
-    const targetCarAngle = -(targetCarriagePos - 1) * CARRIAGE_STEP_RAD;
-    currentCarriageAngle = THREE.MathUtils.damp(currentCarriageAngle, targetCarAngle, 11, safeDt);
-    if (Math.abs(currentCarriageAngle - targetCarAngle) > 0.002) moving = true;
+    const targetStep = targetCarriagePos - 1;
+    currentCarriageStep = THREE.MathUtils.damp(currentCarriageStep, targetStep, 11, safeDt);
+    if (Math.abs(currentCarriageStep - targetStep) > 0.002) moving = true;
+    // Carriage lifts while it is between steps
+    const carriageLift = Math.min(1, Math.abs(targetStep - currentCarriageStep) * 2);
 
-    // Cutaway / exploded damping
     currentCutaway = THREE.MathUtils.damp(currentCutaway, targetCutaway, 8, safeDt);
     if (Math.abs(currentCutaway - targetCutaway) > 0.003) moving = true;
     currentExploded = THREE.MathUtils.damp(currentExploded, targetExploded, 8, safeDt);
     if (Math.abs(currentExploded - targetExploded) > 0.003) moving = true;
 
-    const housingOpacity = THREE.MathUtils.lerp(1, 0.13, currentCutaway);
-    g.housingMats.forEach((m) => {
-      m.opacity = housingOpacity;
-      m.depthWrite = housingOpacity > 0.85;
-    });
-
-    // Crank turn
     if (crankProgress < 1) {
       moving = true;
       crankProgress = Math.min(1, crankProgress + safeDt / crankDuration);
@@ -403,46 +342,74 @@ export function buildStepCurtaModel(
         crankProgress < 0.5
           ? 4 * crankProgress ** 3
           : 1 - Math.pow(-2 * crankProgress + 2, 3) / 2;
-      crankAngle = crankStartAngle - eased * Math.PI * 2;
+      crankAngle = crankStartAngle - eased * Math.PI * 2; // degPerTurn -360
     }
-
-    g.crank.rotation.y = crankAngle;
-    g.crank.position.y = currentLift * 0.14 + currentExploded * 0.38;
-    g.drum.rotation.y = crankAngle;
-    g.drum.position.y = currentLift * 0.07 + currentExploded * 0.18;
-    g.carriage.rotation.y = currentCarriageAngle;
-    g.carriage.position.y = currentExploded * 0.62;
-
-    // Clearing lever sweep
+    let clearAngle = 0;
     if (clearProgress < 1) {
       moving = true;
       clearProgress = Math.min(1, clearProgress + safeDt / clearDuration);
       const ease = 1 - Math.pow(1 - clearProgress, 3);
-      g.clear.rotation.y = -ease * Math.PI * 2;
-    } else {
-      g.clear.rotation.y = 0;
+      clearAngle = -ease * Math.PI * 2; // manifest range [0, -360]
     }
-    g.clear.position.y = currentExploded * 0.82;
 
-    // Numeral wheels rotate about their radial axes
-    const applyDial = (nodeIndex: number, digit: number) => {
-      const dial = g.dials[nodeIndex];
-      if (!dial) return;
-      const next = dampDigitAngle(currentDialAngles[nodeIndex], digit, 10, safeDt);
-      if (Math.abs(next - currentDialAngles[nodeIndex]) > 0.002) moving = true;
-      currentDialAngles[nodeIndex] = next;
-      _quat.setFromAxisAngle(dial.axis, next);
-      dial.mesh.quaternion.copy(_quat);
+    // Reset every node to pivot + explode offset, then apply motions
+    const ef = currentExploded * EXPLODE_FACTOR;
+    nodes.forEach((node) => {
+      node.obj.position.copy(node.basePos).addScaledVector(node.explode, ef);
+      node.obj.quaternion.copy(node.baseQuat);
+    });
+
+    // Crank: lift (subtract) + rotation; drum/shaft/handle are children
+    n('crank_lift').obj.position.z += currentLift * 3.0;
+    n('crank_rot').obj.rotation.z = crankAngle;
+
+    // Carriage: lift while shifting + 20deg per step
+    n('carriage_lift').obj.position.z += carriageLift * 4.0;
+    n('carriage_rot').obj.rotation.z = currentCarriageStep * 20 * DEG;
+    n('clear_lever').obj.rotation.z = clearAngle;
+
+    // Sliders: lever + setting gear translate, register drum rotates
+    for (let i = 0; i < SLIDER_COUNT; i++) {
+      const d = currentSliders[i];
+      n(`lever_${i}`).obj.position.z += -2.55 * d;
+      n(`setgear_${i}`).obj.position.z += -2.55 * d;
+      n(`regdrum_${i}`).obj.rotation.z = 36 * DEG * d;
+    }
+
+    // Transmission shafts + numeral dials
+    const applyRegister = (
+      kind: 'result' | 'counter',
+      digits: number[],
+      count: number,
+    ) => {
+      for (let i = 0; i < count; i++) {
+        n(`shaft_${kind}_${i}`).obj.rotation.z = -36 * DEG * digits[i];
+        const dial = n(`dial_${kind}_${i}`);
+        const axis = MANIFEST.nodes[`dial_${kind}_${i}`].motion!.axis;
+        _axis.set(axis[0], axis[1], axis[2]).normalize();
+        _quat.setFromAxisAngle(_axis, 36 * DEG * digits[i]);
+        dial.obj.quaternion.copy(_quat);
+      }
     };
-    RESULT_DIAL_NODES.forEach((node, i) => applyDial(node, targetResultDigits[i]));
-    COUNTER_DIAL_NODES.forEach((node, i) => applyDial(node, targetCounterDigits[i]));
+    applyRegister('result', currentResultDigits, RESULT_DIGITS);
+    applyRegister('counter', currentCounterDigits, COUNTER_DIGITS);
 
-    // Learning-mode highlight glow
+    // Xray: fade shells
+    const shellOpacity = THREE.MathUtils.lerp(1, 0.13, currentCutaway);
+    for (const name of ['shell_body', 'shell_carriage']) {
+      n(name).mats.forEach((m) => {
+        m.opacity = shellOpacity;
+        m.depthWrite = shellOpacity > 0.85;
+      });
+    }
+
+    // Learning highlight
     highlightTime += safeDt;
     const glow = activeHighlight !== 'none' ? 0.65 + Math.sin(highlightTime * 2.2) * 0.15 : 0;
-    Object.entries(g.highlightMats).forEach(([key, mats]) => {
-      mats.forEach((m) => {
-        if (key === activeHighlight) m.emissive.copy(_gold).multiplyScalar(glow * 0.55);
+    const lit = new Set(HIGHLIGHT_NODES[activeHighlight] ?? []);
+    nodes.forEach((node, name) => {
+      node.mats.forEach((m) => {
+        if (lit.has(name)) m.emissive.copy(_gold).multiplyScalar(glow * 0.55);
         else m.emissive.copy(_black);
       });
     });

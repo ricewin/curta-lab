@@ -84,8 +84,9 @@ Type I は8桁の入力・11桁の結果・6桁の回転カウンタを持ち、
 
 3Dモデルは、Darren Lee さんが GrabCAD で公開している
 [Curta Type I](https://grabcad.com/library/curta-type-i-1) のCADモデルを、
-作者の許可を得て使用しています。STEPデータを軽量化・変換した派生メッシュ
-（`src/assets/curtaModel.b64.txt`）を同梱しています。
+作者の許可を得て使用しています。STEPデータを変換した派生メッシュ
+（`public/models/curta.glb.b64.txt`、約53.7万ポリゴン）を同梱し、
+初期表示を軽くするため遅延読み込みしています。
 
 モデルデータの権利は原作者に帰属し、本リポジトリのコードに適用される
 ライセンスの対象には含まれません。モデルを再利用する場合は、
