@@ -117,6 +117,81 @@ interface RigNode {
   meshes: THREE.Mesh[];
 }
 
+
+// Printed-only markings (no relief geometry in the STEP): carriage
+// position numbers on the chamfer below the knurled ring. Drawn on canvas textures applied to curved
+// patches that hug the surface and move with their parent nodes.
+// Marker angles were measured from the triangular window markers in
+// part 10088 (every 20deg from 332deg); number 1 aligns with the arrow.
+function makeDecalTexture(
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048; canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  draw(ctx, canvas.width, canvas.height);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function curvedPatch(
+  theta0: number, theta1: number,
+  z0: number, z1: number,
+  radiusAt: (z: number) => number,
+  texture: THREE.Texture,
+): THREE.Mesh {
+  const seg = 160;
+  const positions: number[] = []; const uvs: number[] = []; const indices: number[] = [];
+  for (let i = 0; i <= seg; i++) {
+    const theta = THREE.MathUtils.degToRad(theta0 + (theta1 - theta0) * i / seg);
+    for (const z of [z0, z1]) {
+      const r = radiusAt(z);
+      positions.push(r * Math.cos(theta), r * Math.sin(theta), z);
+      uvs.push(i / seg, z === z0 ? 0 : 1);
+    }
+  }
+  for (let i = 0; i < seg; i++) {
+    const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+    indices.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({
+    map: texture, transparent: true, alphaTest: 0.04,
+    roughness: 0.6, metalness: 0.0, envMapIntensity: 0.55,
+    polygonOffset: true, polygonOffsetFactor: -2,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  return mesh;
+}
+
+function addPrintedMarkings(nodes: Map<string, RigNode>): void {
+  // Carriage numbers 1..11 on the chamfer (cone r grows with z)
+  const theta0 = 122, theta1 = 352; // covers 332 down to 132 (wrap-free)
+  const numTex = makeDecalTexture((ctx, w, h) => {
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = '600 118px "Zen Kaku Gothic New", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let n = 1; n <= 11; n++) {
+      const theta = 332 - 20 * (n - 1);
+      const u = (theta - theta0) / (theta1 - theta0);
+      ctx.fillText(String(n), u * w, h / 2);
+    }
+  });
+  const numbers = curvedPatch(theta0, theta1, 60.45, 62.05,
+    (z) => 24.15 + 0.933 * (z - 60.4) + 0.18, numTex);
+  const carriage = nodes.get('shell_carriage')!;
+  carriage.obj.add(numbers);
+  carriage.mats.push(numbers.material as THREE.MeshStandardMaterial);
+
+}
+
 export function buildStepCurtaModel(
   textures: CurtaTexturePack,
   onReady?: () => void,
@@ -225,6 +300,7 @@ export function buildStepCurtaModel(
         addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
       }
 
+      addPrintedMarkings(result);
       root.add(model);
       interactables.length = 0;
       interactables.push(...semanticInteractables);
