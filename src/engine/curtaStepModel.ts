@@ -22,6 +22,29 @@ import type { HighlightPart } from '../types/curta';
 // text is used because the repository update path only accepts UTF-8.
 import manifestJson from '../assets/curta.manifest.json';
 
+// Finish trial (2026-12-27): user asked to try matte (no gloss).
+// ?finish=gloss|semi|matte overrides for comparison screenshots.
+type Finish = 'gloss' | 'semi' | 'matte';
+const FINISH: Finish = (() => {
+  const q = new URLSearchParams(window.location.search).get('finish');
+  return q === 'gloss' || q === 'matte' || q === 'semi' ? q : 'semi';
+})();
+
+function applyFinish(c: THREE.MeshStandardMaterial): void {
+  if (FINISH === 'gloss') return;
+  const lum = 0.2126 * c.color.r + 0.7152 * c.color.g + 0.0722 * c.color.b;
+  const dark = lum < 0.08; // black enamel / dials / lever knobs
+  if (FINISH === 'semi') {
+    // Darken diffuse to compensate: matte black otherwise washes to grey
+    // under the hemisphere/key lights (gloss black reads via reflections).
+    if (dark) { c.roughness = 0.62; c.metalness = 0.12; c.envMapIntensity = 0.55; c.color.multiplyScalar(0.45); }
+    else { c.roughness = Math.max(c.roughness, 0.5); c.envMapIntensity = 0.7; }
+  } else {
+    if (dark) { c.roughness = 0.85; c.metalness = 0.0; c.envMapIntensity = 0.3; c.color.multiplyScalar(0.3); }
+    else { c.roughness = Math.max(c.roughness, 0.68); c.metalness = Math.min(c.metalness, 0.45); c.envMapIntensity = 0.45; }
+  }
+}
+
 const CURTA_MODEL_URL = `${import.meta.env.BASE_URL}models/curta.glb.b64.txt`;
 
 function decodeBase64(text: string): ArrayBuffer {
@@ -156,6 +179,7 @@ export function buildStepCurtaModel(
         const src = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const cloned = src.map((m) => {
           const c = (m as THREE.MeshStandardMaterial).clone();
+          applyFinish(c);
           c.transparent = true;
           c.opacity = 1;
           materials.push(c);
