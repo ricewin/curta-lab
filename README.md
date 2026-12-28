@@ -91,3 +91,33 @@ Type I は8桁の入力・11桁の結果・6桁の回転カウンタを持ち、
 モデルデータの権利は原作者に帰属し、本リポジトリのコードに適用される
 ライセンスの対象には含まれません。モデルを再利用する場合は、
 原作者へのクレジットと上記リンクの記載をお願いします。
+
+## License
+
+The original source code of this project is licensed under the
+MIT License. See the [LICENSE](LICENSE) file for details.
+
+### Third-Party 3D Assets
+
+The Curta Type I 3D model used in this project is derived from a
+CAD model created by Darren Lee and published on GrabCAD:
+
+https://grabcad.com/library/curta-type-i-1
+
+This includes the model data in `public/models/` and
+`src/engine/curta-lite.b64.txt`, as well as any modified,
+optimized, or simplified derivatives of the original model.
+
+These 3D assets are **not** covered by this project's MIT
+License. All rights to the original model remain with Darren Lee
+and any other respective rights holders.
+
+Permission to use the model in this project was granted to the
+project author by Darren Lee. This permission does not extend to
+third parties: use, modification, redistribution, or commercial
+use of these 3D assets by others requires the applicable
+permission from the original rights holders.
+
+The MIT License applies only to the original source code
+authored for this project. Third-party libraries and dependencies
+remain under their respective licenses.
