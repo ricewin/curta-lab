@@ -158,8 +158,9 @@ interface RigNode {
 // Printed-only markings (no relief geometry in the STEP): carriage
 // position numbers on the chamfer below the knurled ring. Drawn on canvas textures applied to curved
 // patches that hug the surface and move with their parent nodes.
-// Relief digit centers in part 10088 measured at 340,320,... (20deg
-// steps); the decal sits over the relief grooves.
+// Relief digit centers in part 10088 measured at 0,340,320,...,160
+// (20deg steps, digit 1 at 0deg aligned with the body indicator
+// arrow); the decal sits over the relief grooves.
 function makeDecalTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   width = 4096,
@@ -221,22 +222,28 @@ function addPrintedMarkings(
   geometries: THREE.BufferGeometry[],
   materials: THREE.Material[],
   textures: THREE.Texture[],
+  smoothLite = false,
 ): void {
   // Carriage numbers 1..11 on the chamfer (cone r grows with z)
-  const theta0 = 130, theta1 = 360; // covers 340 down to 140 (wrap-free)
+  const theta0 = 150, theta1 = 370; // covers 360 down to 160 (wrap-free)
   const numTex = makeDecalTexture((ctx, w, h) => {
     ctx.fillStyle = '#f2f2ee';
-    ctx.font = '600 46px "Zen Kaku Gothic New", sans-serif';
+    ctx.font = '600 54px "Zen Kaku Gothic New", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let n = 1; n <= 11; n++) {
-      const theta = 340 - 20 * (n - 1); // relief digit centers measured at 340,320,...
+      const theta = 360 - 20 * (n - 1); // relief centers 0,340,...,160
       const u = (theta - theta0) / (theta1 - theta0);
       ctx.fillText(String(n), u * w, h / 2);
     }
   });
   textures.push(numTex);
-  const numbers = curvedPatch(theta0, theta1, 60.45, 62.05,
-    (z) => 24.15 + 0.933 * (z - 60.4) + 0.18,
+  // Relief glyphs span z~60.8-62.3 (center 61.55); chamfer cone
+  // surface r ~= 24.15 + 1.015*(z-60.5). Hug it (+0.03) so closeups
+  // show no parallax offset from the grooves.
+  const numbers = curvedPatch(theta0, theta1, 60.75, 62.35,
+    smoothLite
+      ? (z) => (z <= 62.2 ? 24.2 + 1.15 * (z - 60.2) : 26.5) + 0.03
+      : (z) => 24.18 + 1.015 * (z - 60.5),
     numTex,
     geometries,
     materials,
@@ -572,7 +579,7 @@ export function buildStepCurtaModel(
       }
 
       if (smoothLite) addLiteShells(result, geometries, materials, textures);
-      addPrintedMarkings(result, geometries, materials, textures);
+      addPrintedMarkings(result, geometries, materials, textures, smoothLite);
       root.add(model);
       interactables.length = 0;
       interactables.push(...semanticInteractables);
