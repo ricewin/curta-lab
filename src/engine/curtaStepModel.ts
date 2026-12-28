@@ -1,14 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { buildCurtaModel, type CurtaModelRig } from './curtaModel';
 import {
   COUNTER_DIGITS,
   RESULT_DIGITS,
   SLIDER_COUNT,
   valueToDigits,
 } from './curtaMath';
-import type { CurtaTexturePack } from './textures';
 import type { HighlightPart } from '../types/curta';
 // Semantic-rig Curta asset derived from Darren Lee's GrabCAD model
 // (permission granted; see README credit): ~537k tris, 2.0MB GLB
@@ -16,11 +14,39 @@ import type { HighlightPart } from '../types/curta';
 // the node tree, pivots, motions, explode offsets and learning groups.
 // Nodes are matched to the manifest by tree shape (DFS order) with a
 // mismatch guard; pivots in the GLB match the manifest.
-// The model lives in public/models/ as base64 text and is fetched lazily
-// so it stays out of the initial JS bundle; the procedural model is shown
-// until it arrives (and remains as fallback if the fetch fails). Base64
-// text is used because the repository update path only accepts UTF-8.
+// The detail model lives in public/models/ as base64 text and is fetched
+// lazily so it stays out of the initial JS bundle. Until it arrives, an
+// exterior-only lite model derived from the same asset (internal
+// mechanism omitted, differentiated simplification; see
+// build_lite.py in the asset workspace) is shown instead of the old
+// procedural model, which looked like a different device. The lite
+// model shares the manifest node tree, so the same rig drives it and
+// pose/animation carry over when the detail model swaps in. It is
+// embedded in the initial bundle as base64 (~259KB text, ~145KB gzip)
+// so there is no extra fetch or flash; base64 text is used because the
+// repository update path only accepts UTF-8.
 import manifestJson from '../assets/curta.manifest.json';
+import liteModelB64 from './curta-lite.b64.txt?raw';
+
+export interface CurtaModelRig {
+  root: THREE.Group;
+  interactables: THREE.Object3D[];
+  triggerCrank: (isSubtract: boolean, carryDigits: number[], durationSec?: number) => void;
+  triggerClear: (target: 'result' | 'counter' | 'both') => void;
+  setTargets: (params: {
+    sliders: number[];
+    resultValue: number;
+    counterValue: number;
+    carriagePos: number;
+    isSubtractMode: boolean;
+    cutaway: number;
+    exploded: number;
+    highlight: HighlightPart;
+  }) => void;
+  /** Returns true if any mechanical animation or damping is still in motion */
+  update: (dt: number) => boolean;
+  dispose: () => void;
+}
 
 // Finish trial (2026-12-27): user asked to try matte (no gloss).
 // ?finish=gloss|semi|matte overrides for comparison screenshots.
@@ -44,6 +70,17 @@ function applyFinish(c: THREE.MeshStandardMaterial): void {
     else { c.roughness = Math.max(c.roughness, 0.68); c.metalness = Math.min(c.metalness, 0.45); c.envMapIntensity = 0.45; }
   }
 }
+
+// Exploded view: the body shell (shell_body = Sub Assy 10234 exterior:
+// upper CURTA band, slotted body and knurled base) stays in place while
+// the internals explode around it; sliding it sideways looked odd and
+// broke the spatial relationship. ?shell=move|hide|ghost restores the
+// comparison variants from the trial.
+type ShellExplode = 'move' | 'stay' | 'hide' | 'ghost';
+const SHELL_EXPLODE: ShellExplode = (() => {
+  const q = new URLSearchParams(window.location.search).get('shell');
+  return q === 'move' || q === 'hide' || q === 'ghost' ? q : 'stay';
+})();
 
 const CURTA_MODEL_URL = `${import.meta.env.BASE_URL}models/curta.glb.b64.txt`;
 
@@ -121,13 +158,17 @@ interface RigNode {
 // Printed-only markings (no relief geometry in the STEP): carriage
 // position numbers on the chamfer below the knurled ring. Drawn on canvas textures applied to curved
 // patches that hug the surface and move with their parent nodes.
-// Marker angles were measured from the triangular window markers in
-// part 10088 (every 20deg from 332deg); number 1 aligns with the arrow.
+// Relief digit centers in part 10088 measured at 340,320,... (20deg
+// steps); the decal sits over the relief grooves.
 function makeDecalTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  width = 4096,
+  height = 64,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 2048; canvas.height = 256;
+  // Match the patch aspect (~100mm arc x 1.6mm tall = 62:1); the old
+  // 2048x256 (8:1) canvas squashed digits to ~1/8 height.
+  canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d')!;
   draw(ctx, canvas.width, canvas.height);
   const tex = new THREE.CanvasTexture(canvas);
@@ -173,13 +214,13 @@ function curvedPatch(
 
 function addPrintedMarkings(nodes: Map<string, RigNode>): void {
   // Carriage numbers 1..11 on the chamfer (cone r grows with z)
-  const theta0 = 122, theta1 = 352; // covers 332 down to 132 (wrap-free)
+  const theta0 = 130, theta1 = 360; // covers 340 down to 140 (wrap-free)
   const numTex = makeDecalTexture((ctx, w, h) => {
     ctx.fillStyle = '#f2f2ee';
-    ctx.font = '600 118px "Zen Kaku Gothic New", sans-serif';
+    ctx.font = '600 46px "Zen Kaku Gothic New", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let n = 1; n <= 11; n++) {
-      const theta = 332 - 20 * (n - 1);
+      const theta = 340 - 20 * (n - 1); // relief digit centers measured at 340,320,...
       const u = (theta - theta0) / (theta1 - theta0);
       ctx.fillText(String(n), u * w, h / 2);
     }
@@ -190,25 +231,220 @@ function addPrintedMarkings(nodes: Map<string, RigNode>): void {
   carriage.obj.add(numbers);
   carriage.mats.push(numbers.material as THREE.MeshStandardMaterial);
 
+  // White triangle mark on the crank arm. The STEP relief bottom
+  // (single face at z=93.47, vertices below) is covered by the arm's
+  // top plate in the tessellation, so overlay the same triangle,
+  // slightly enlarged, just above the arm top (z=93.77). Attached to
+  // crank_handle so it rotates/lifts with the crank.
+  const triVerts: [number, number][] = [
+    [-1.24, 1.48], [0.39, -2.02], [1.92, -0.74],
+  ];
+  const cx = triVerts.reduce((s, p) => s + p[0], 0) / 3;
+  const cy = triVerts.reduce((s, p) => s + p[1], 0) / 3;
+  const triGeo = new THREE.BufferGeometry();
+  triGeo.setAttribute('position', new THREE.Float32BufferAttribute(
+    triVerts.flatMap(([x, y]) => [
+      cx + (x - cx) * 1.7, cy + (y - cy) * 1.7, 93.85,
+    ]), 3));
+  triGeo.setAttribute('normal', new THREE.Float32BufferAttribute(
+    [0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  triGeo.setIndex([0, 1, 2]);
+  const triMat = new THREE.MeshStandardMaterial({
+    color: 0xf2f2ee, roughness: 0.6, metalness: 0.0,
+    envMapIntensity: 0.55, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -2,
+  });
+  const triangle = new THREE.Mesh(triGeo, triMat);
+  const crank = nodes.get('crank_handle')!;
+  crank.obj.add(triangle);
+  crank.mats.push(triMat);
+}
+
+
+// Lite placeholder shells: shell_body/shell_carriage are omitted from
+// the lite GLB (knurling/relief lettering either crumples under
+// aggressive simplification or is incompressible under error-limited
+// simplification), so rebuild them as smooth lathe shells from the
+// measured profile of the detail model, with canvas decals for the
+// CURTA lettering / indicator arrow and a bump texture for knurling.
+function addLiteShells(
+  nodes: Map<string, RigNode>,
+  geometries: THREE.BufferGeometry[],
+  materials: THREE.Material[],
+): void {
+  const enamel = new THREE.MeshStandardMaterial({
+    color: 0x2a2b2f, roughness: 0.34, metalness: 0.4,
+    envMapIntensity: 1.0, side: THREE.DoubleSide, transparent: true,
+  });
+  applyFinish(enamel);
+  const whiteSector = new THREE.MeshStandardMaterial({
+    color: 0xb8b8b2, roughness: 0.5, metalness: 0.15,
+    envMapIntensity: 0.7, side: THREE.DoubleSide, transparent: true,
+  });
+  applyFinish(whiteSector);
+
+  const knurlCanvas = document.createElement('canvas');
+  knurlCanvas.width = knurlCanvas.height = 128;
+  const kctx = knurlCanvas.getContext('2d')!;
+  kctx.fillStyle = '#808080';
+  kctx.fillRect(0, 0, 128, 128);
+  kctx.strokeStyle = '#2a2a2a';
+  kctx.lineWidth = 7;
+  for (let i = -128; i < 256; i += 32) {
+    kctx.beginPath(); kctx.moveTo(i, 0); kctx.lineTo(i + 128, 128); kctx.stroke();
+    kctx.beginPath(); kctx.moveTo(i + 128, 0); kctx.lineTo(i, 128); kctx.stroke();
+  }
+  const knurlTex = new THREE.CanvasTexture(knurlCanvas);
+  knurlTex.wrapS = knurlTex.wrapT = THREE.RepeatWrapping;
+  knurlTex.repeat.set(72, 4);
+  const knurl = enamel.clone();
+  knurl.bumpMap = knurlTex;
+  knurl.bumpScale = 1.2;
+
+  const lathe = (
+    profile: [number, number][],
+    mat: THREE.MeshStandardMaterial,
+  ): THREE.Mesh => {
+    const geo = new THREE.LatheGeometry(
+      profile.map(([r, z]) => new THREE.Vector2(r, z)), 128,
+    );
+    geo.rotateX(Math.PI / 2); // lathe Y axis -> model Z (up)
+    geometries.push(geo);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+  const attach = (name: string, mesh: THREE.Mesh) => {
+    const node = nodes.get(name)!;
+    node.obj.add(mesh);
+    node.meshes.push(mesh);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mats.forEach((m) => {
+      if (!node.mats.includes(m as THREE.MeshStandardMaterial)) {
+        node.mats.push(m as THREE.MeshStandardMaterial);
+        materials.push(m);
+      }
+    });
+  };
+
+  // Body: knurled base r26.5, slotted body (r21.8 so setting drums
+  // stay visible), CURTA band r23.8.
+  attach('shell_body', lathe(
+    [[0, 0], [24.4, 0], [26.5, 1.6], [26.5, 13], [24.2, 15.4], [21.8, 16.8]],
+    knurl,
+  ));
+  attach('shell_body', lathe(
+    [[21.8, 16.8], [21.8, 46], [23.8, 48.6], [23.8, 69.2], [23.1, 70.2], [0, 70.2]],
+    enamel,
+  ));
+  // Carriage: chamfer (carriage-number decal sits on it), knurled
+  // ring r26.5, top annulus with white counter sector (20..140deg).
+  attach('shell_carriage', lathe(
+    [[24.2, 60.2], [26.5, 62.2], [26.5, 74.6], [25.0, 76.8], [20.0, 76.8], [20.0, 72.0]],
+    knurl,
+  ));
+  const ring = (startDeg: number, lengthDeg: number, mat: THREE.MeshStandardMaterial) => {
+    const geo = new THREE.RingGeometry(
+      19.9, 25.05, 96, 1,
+      THREE.MathUtils.degToRad(startDeg),
+      THREE.MathUtils.degToRad(lengthDeg),
+    );
+    geo.translate(0, 0, 76.85);
+    geometries.push(geo);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+  attach('shell_carriage', ring(20, 120, whiteSector));
+  attach('shell_carriage', ring(140, 240, enamel));
+  // Cover disc so carriage internals do not show through the top
+  // opening; sector rings continue the white/black display split
+  // over the dial area (dial digits themselves are omitted in lite).
+  const discGeo = new THREE.CircleGeometry(20.0, 96);
+  discGeo.translate(0, 0, 78.4);
+  geometries.push(discGeo);
+  const disc = new THREE.Mesh(discGeo, enamel);
+  disc.receiveShadow = true;
+  attach('shell_carriage', disc);
+  const innerRing = (startDeg: number, lengthDeg: number, mat: THREE.MeshStandardMaterial) => {
+    const geo = new THREE.RingGeometry(
+      13.5, 20.0, 96, 1,
+      THREE.MathUtils.degToRad(startDeg),
+      THREE.MathUtils.degToRad(lengthDeg),
+    );
+    geo.translate(0, 0, 78.48);
+    geometries.push(geo);
+    return new THREE.Mesh(geo, mat);
+  };
+  attach('shell_carriage', innerRing(20, 120, whiteSector));
+  attach('shell_carriage', innerRing(140, 240, enamel));
+  // Dial window marks (digit discs are under the cover disc in lite)
+  const windowTex = makeDecalTexture((ctx, w, h) => {
+    ctx.fillStyle = '#17181a';
+    ctx.fillRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = '600 72px "Zen Kaku Gothic New", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('0', w / 2, h / 2 + 2);
+  }, 128, 96);
+  const windowMat = new THREE.MeshStandardMaterial({
+    map: windowTex, transparent: true, alphaTest: 0.04,
+    roughness: 0.6, metalness: 0.0, envMapIntensity: 0.55,
+    polygonOffset: true, polygonOffsetFactor: -2,
+  });
+  const windowGeo = new THREE.PlaneGeometry(4.6, 3.4);
+  geometries.push(windowGeo);
+  for (let i = 0; i < 17; i++) {
+    const theta = THREE.MathUtils.degToRad(i * 20);
+    const win = new THREE.Mesh(windowGeo, windowMat);
+    win.position.set(15.5 * Math.cos(theta), 15.5 * Math.sin(theta), 78.56);
+    win.rotation.z = theta - Math.PI / 2;
+    attach('shell_carriage', win);
+  }
+
+  // CURTA lettering: relief letters measured at model angles
+  // -104..-33deg, z 53..60 on the band.
+  const curtaTex = makeDecalTexture((ctx, w, h) => {
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = '600 112px "Zen Kaku Gothic New", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    'CURTA'.split('').forEach((ch, i) => {
+      ctx.fillText(ch, (i + 0.5) * w / 5, h / 2 + 4);
+    });
+  }, 1024, 208);
+  const curta = curvedPatch(-106, -31, 53.8, 59.4, () => 23.95, curtaTex);
+  attach('shell_body', curta);
+  // Carriage-position indicator arrow at angle ~0 on the band.
+  const arrowTex = makeDecalTexture((ctx, w, h) => {
+    ctx.fillStyle = '#f2f2ee';
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 18); ctx.lineTo(w / 2 + 34, 96);
+    ctx.lineTo(w / 2 + 11, 96); ctx.lineTo(w / 2 + 11, h - 14);
+    ctx.lineTo(w / 2 - 11, h - 14); ctx.lineTo(w / 2 - 11, 96);
+    ctx.lineTo(w / 2 - 34, 96); ctx.closePath(); ctx.fill();
+  }, 128, 192);
+  const arrow = curvedPatch(-7, 7, 55.4, 61.2, () => 23.95, arrowTex);
+  attach('shell_body', arrow);
 }
 
 export function buildStepCurtaModel(
-  textures: CurtaTexturePack,
   onReady?: () => void,
 ): CurtaModelRig {
   const root = new THREE.Group();
   root.name = 'CurtaTypeI-Manifest';
 
-  const fallback = buildCurtaModel(textures);
-  root.add(fallback.root);
-  const interactables: THREE.Object3D[] = [...fallback.interactables];
+  const interactables: THREE.Object3D[] = [];
 
   let nodes: Map<string, RigNode> | null = null;
   let disposed = false;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
-  const setup = (scene: THREE.Group): Map<string, RigNode> => {
+  const setup = (
+    scene: THREE.Group,
+    smoothLite = false,
+  ): { nodes: Map<string, RigNode>; model: THREE.Group } => {
     const model = new THREE.Group();
     model.scale.setScalar(MODEL_SCALE);
     // Centre the slider arc (model angles 0..-140deg) toward the camera.
@@ -300,42 +536,63 @@ export function buildStepCurtaModel(
         addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
       }
 
+      if (smoothLite) addLiteShells(result, geometries, materials);
       addPrintedMarkings(result);
       root.add(model);
       interactables.length = 0;
       interactables.push(...semanticInteractables);
-      return result;
+      return { nodes: result, model };
     } catch (err) {
       root.remove(model);
-      interactables.length = 0;
-      interactables.push(...fallback.interactables);
       throw err;
     }
   };
 
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  fetch(CURTA_MODEL_URL)
-    .then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status} for ${CURTA_MODEL_URL}`);
-      return res.text();
-    })
-    .then((text) => decodeBase64(text))
+
+  // Lite placeholder first (embedded, no fetch), then swap in the
+  // detail model when it arrives. ?placeholder=1 skips the detail
+  // fetch for comparison screenshots.
+  const params = new URLSearchParams(window.location.search);
+  let liteModel: THREE.Group | null = null;
+  Promise.resolve(decodeBase64(liteModelB64))
     .then((buffer) => loader.parseAsync(buffer, ''))
     .then((gltf) => {
-      if (disposed) return;
-      try {
-        nodes = setup(gltf.scene);
-        root.remove(fallback.root);
-        onReady?.();
-      } catch (err) {
-        console.warn('[curta] manifest model setup failed, keeping procedural', err);
-        nodes = null;
-      }
+      if (disposed || nodes) return; // detail already swapped in
+      const lite = setup(gltf.scene, true);
+      nodes = lite.nodes;
+      liteModel = lite.model;
+      onReady?.();
     })
     .catch((err) => {
-      console.warn('[curta] manifest model load failed, keeping procedural', err);
+      console.warn('[curta] lite model setup failed', err);
     });
+
+  if (params.get('placeholder') !== '1') {
+    fetch(CURTA_MODEL_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status} for ${CURTA_MODEL_URL}`);
+        return res.text();
+      })
+      .then((text) => decodeBase64(text))
+      .then((buffer) => loader.parseAsync(buffer, ''))
+      .then((gltf) => {
+        if (disposed) return;
+        try {
+          const detail = setup(gltf.scene);
+          if (liteModel) root.remove(liteModel);
+          liteModel = null;
+          nodes = detail.nodes;
+          onReady?.();
+        } catch (err) {
+          console.warn('[curta] detail model setup failed, keeping lite', err);
+        }
+      })
+      .catch((err) => {
+        console.warn('[curta] detail model load failed, keeping lite', err);
+      });
+  }
 
   // ---- Animation state ----
   let targetSliders = new Array(SLIDER_COUNT).fill(0);
@@ -362,7 +619,6 @@ export function buildStepCurtaModel(
   const clearDuration = 0.42;
 
   const setTargets: CurtaModelRig['setTargets'] = (params) => {
-    fallback.setTargets(params);
     targetSliders = params.sliders.slice(0, SLIDER_COUNT);
     targetResultDigits = valueToDigits(params.resultValue, RESULT_DIGITS);
     targetCounterDigits = valueToDigits(params.counterValue, COUNTER_DIGITS);
@@ -374,14 +630,12 @@ export function buildStepCurtaModel(
   };
 
   const triggerCrank: CurtaModelRig['triggerCrank'] = (isSub, carryDigits, durationSec = 0.52) => {
-    fallback.triggerCrank(isSub, carryDigits, durationSec);
     crankProgress = 0;
     crankDuration = durationSec;
     crankStartAngle = crankAngle;
   };
 
   const triggerClear: CurtaModelRig['triggerClear'] = (target) => {
-    fallback.triggerClear(target);
     clearProgress = 0;
   };
 
@@ -400,9 +654,8 @@ export function buildStepCurtaModel(
 
   const update: CurtaModelRig['update'] = (dt) => {
     const safeDt = Math.min(dt, 0.05);
-    let moving = fallback.update(dt);
-    if (!nodes) return moving;
-    moving = false;
+    if (!nodes) return false;
+    let moving = false;
     const n = (name: string) => nodes!.get(name)!;
 
     for (let i = 0; i < SLIDER_COUNT; i++) {
@@ -454,8 +707,10 @@ export function buildStepCurtaModel(
 
     // Reset every node to pivot + explode offset, then apply motions
     const ef = currentExploded * EXPLODE_FACTOR;
-    nodes.forEach((node) => {
-      node.obj.position.copy(node.basePos).addScaledVector(node.explode, ef);
+    nodes.forEach((node, name) => {
+      const keepShell = name === 'shell_body' && SHELL_EXPLODE !== 'move';
+      node.obj.position.copy(node.basePos)
+        .addScaledVector(node.explode, keepShell ? 0 : ef);
       node.obj.quaternion.copy(node.baseQuat);
     });
 
@@ -497,9 +752,16 @@ export function buildStepCurtaModel(
     // Xray: fade shells
     const shellOpacity = THREE.MathUtils.lerp(1, 0.13, currentCutaway);
     for (const name of ['shell_body', 'shell_carriage']) {
+      let opacity = shellOpacity;
+      if (name === 'shell_body' && SHELL_EXPLODE === 'hide') {
+        opacity *= 1 - THREE.MathUtils.clamp(currentExploded * 2, 0, 1);
+      } else if (name === 'shell_body' && SHELL_EXPLODE === 'ghost') {
+        opacity *= THREE.MathUtils.lerp(1, 0.15, currentExploded);
+      }
+      n(name).obj.visible = opacity > 0.01;
       n(name).mats.forEach((m) => {
-        m.opacity = shellOpacity;
-        m.depthWrite = shellOpacity > 0.85;
+        m.opacity = opacity;
+        m.depthWrite = opacity > 0.85;
       });
     }
 
@@ -520,7 +782,6 @@ export function buildStepCurtaModel(
 
   const dispose = (): void => {
     disposed = true;
-    fallback.dispose();
     geometries.forEach((geo) => geo.dispose());
     materials.forEach((m) => m.dispose());
   };

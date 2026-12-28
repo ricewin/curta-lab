@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { CurtaModelRig } from '../engine/curtaModel';
-import { buildStepCurtaModel } from '../engine/curtaStepModel';
-import { createCurtaTextures } from '../engine/textures';
+import { buildStepCurtaModel, type CurtaModelRig } from '../engine/curtaStepModel';
 import type {
   CameraPreset,
   ClearEvent,
@@ -174,9 +172,8 @@ export function CurtaViewport({
     underFill.position.set(-3, 1.2, 4);
     scene.add(underFill);
 
-    // Procedural textures & Curta Type I model
-    const textures = createCurtaTextures(renderer.capabilities.getMaxAnisotropy());
-    const rig = buildStepCurtaModel(textures, () => requestRenderRef.current?.());
+    // Curta Type I model (lite placeholder, then detail model)
+    const rig = buildStepCurtaModel(() => requestRenderRef.current?.());
     rigRef.current = rig;
     scene.add(rig.root);
 
@@ -389,7 +386,6 @@ export function CurtaViewport({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       rig.dispose();
-      textures.dispose();
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
