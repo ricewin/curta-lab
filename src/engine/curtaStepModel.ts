@@ -222,6 +222,7 @@ function addPrintedMarkings(
   geometries: THREE.BufferGeometry[],
   materials: THREE.Material[],
   textures: THREE.Texture[],
+  smoothLite = false,
 ): void {
   // Carriage numbers 1..11 on the chamfer (cone r grows with z)
   const theta0 = 150, theta1 = 370; // covers 360 down to 160 (wrap-free)
@@ -240,7 +241,9 @@ function addPrintedMarkings(
   // surface r ~= 24.15 + 1.015*(z-60.5). Hug it (+0.03) so closeups
   // show no parallax offset from the grooves.
   const numbers = curvedPatch(theta0, theta1, 60.75, 62.35,
-    (z) => 24.18 + 1.015 * (z - 60.5),
+    smoothLite
+      ? (z) => (z <= 62.2 ? 24.2 + 1.15 * (z - 60.2) : 26.5) + 0.03
+      : (z) => 24.18 + 1.015 * (z - 60.5),
     numTex,
     geometries,
     materials,
@@ -576,7 +579,7 @@ export function buildStepCurtaModel(
       }
 
       if (smoothLite) addLiteShells(result, geometries, materials, textures);
-      addPrintedMarkings(result, geometries, materials, textures);
+      addPrintedMarkings(result, geometries, materials, textures, smoothLite);
       root.add(model);
       interactables.length = 0;
       interactables.push(...semanticInteractables);
