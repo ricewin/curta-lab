@@ -183,6 +183,8 @@ function curvedPatch(
   z0: number, z1: number,
   radiusAt: (z: number) => number,
   texture: THREE.Texture,
+  geometries?: THREE.BufferGeometry[],
+  materials?: THREE.Material[],
 ): THREE.Mesh {
   const seg = 160;
   const positions: number[] = []; const uvs: number[] = []; const indices: number[] = [];
@@ -208,12 +210,19 @@ function curvedPatch(
     roughness: 0.6, metalness: 0.0, envMapIntensity: 0.55,
     polygonOffset: true, polygonOffsetFactor: -2,
   });
+  geometries?.push(geo);
+  materials?.push(mat);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = false; mesh.receiveShadow = false;
   return mesh;
 }
 
-function addPrintedMarkings(nodes: Map<string, RigNode>): void {
+function addPrintedMarkings(
+  nodes: Map<string, RigNode>,
+  geometries: THREE.BufferGeometry[],
+  materials: THREE.Material[],
+  textures: THREE.Texture[],
+): void {
   // Carriage numbers 1..11 on the chamfer (cone r grows with z)
   const theta0 = 150, theta1 = 370; // covers 360 down to 160 (wrap-free)
   const numTex = makeDecalTexture((ctx, w, h) => {
@@ -226,11 +235,16 @@ function addPrintedMarkings(nodes: Map<string, RigNode>): void {
       ctx.fillText(String(n), u * w, h / 2);
     }
   });
+  textures.push(numTex);
   // Relief glyphs span z~60.8-62.3 (center 61.55); chamfer cone
   // surface r ~= 24.15 + 1.015*(z-60.5). Hug it (+0.03) so closeups
   // show no parallax offset from the grooves.
   const numbers = curvedPatch(theta0, theta1, 60.75, 62.35,
-    (z) => 24.18 + 1.015 * (z - 60.5), numTex);
+    (z) => 24.18 + 1.015 * (z - 60.5),
+    numTex,
+    geometries,
+    materials,
+  );
   const carriage = nodes.get('shell_carriage')!;
   carriage.obj.add(numbers);
   carriage.mats.push(numbers.material as THREE.MeshStandardMaterial);
@@ -253,11 +267,13 @@ function addPrintedMarkings(nodes: Map<string, RigNode>): void {
   triGeo.setAttribute('normal', new THREE.Float32BufferAttribute(
     [0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
   triGeo.setIndex([0, 1, 2]);
+  geometries.push(triGeo);
   const triMat = new THREE.MeshStandardMaterial({
     color: 0xf2f2ee, roughness: 0.6, metalness: 0.0,
     envMapIntensity: 0.55, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2,
   });
+  materials.push(triMat);
   const triangle = new THREE.Mesh(triGeo, triMat);
   const crank = nodes.get('crank_handle')!;
   crank.obj.add(triangle);
@@ -275,17 +291,24 @@ function addLiteShells(
   nodes: Map<string, RigNode>,
   geometries: THREE.BufferGeometry[],
   materials: THREE.Material[],
+  textures: THREE.Texture[],
 ): void {
-  const enamel = new THREE.MeshStandardMaterial({
-    color: 0x2a2b2f, roughness: 0.34, metalness: 0.4,
-    envMapIntensity: 1.0, side: THREE.DoubleSide, transparent: true,
-  });
-  applyFinish(enamel);
-  const whiteSector = new THREE.MeshStandardMaterial({
-    color: 0xb8b8b2, roughness: 0.5, metalness: 0.15,
-    envMapIntensity: 0.7, side: THREE.DoubleSide, transparent: true,
-  });
-  applyFinish(whiteSector);
+  const createEnamel = (): THREE.MeshStandardMaterial => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x2a2b2f, roughness: 0.34, metalness: 0.4,
+      envMapIntensity: 1.0, side: THREE.DoubleSide, transparent: true,
+    });
+    applyFinish(mat);
+    return mat;
+  };
+  const createWhiteSector = (): THREE.MeshStandardMaterial => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xb8b8b2, roughness: 0.5, metalness: 0.15,
+      envMapIntensity: 0.7, side: THREE.DoubleSide, transparent: true,
+    });
+    applyFinish(mat);
+    return mat;
+  };
 
   const knurlCanvas = document.createElement('canvas');
   knurlCanvas.width = knurlCanvas.height = 128;
@@ -299,11 +322,18 @@ function addLiteShells(
     kctx.beginPath(); kctx.moveTo(i + 128, 0); kctx.lineTo(i, 128); kctx.stroke();
   }
   const knurlTex = new THREE.CanvasTexture(knurlCanvas);
+  textures.push(knurlTex);
   knurlTex.wrapS = knurlTex.wrapT = THREE.RepeatWrapping;
   knurlTex.repeat.set(72, 4);
-  const knurl = enamel.clone();
-  knurl.bumpMap = knurlTex;
-  knurl.bumpScale = 1.2;
+  const bodyEnamel = createEnamel();
+  const bodyKnurl = bodyEnamel.clone();
+  bodyKnurl.bumpMap = knurlTex;
+  bodyKnurl.bumpScale = 1.2;
+  const carriageEnamel = createEnamel();
+  const carriageKnurl = carriageEnamel.clone();
+  carriageKnurl.bumpMap = knurlTex;
+  carriageKnurl.bumpScale = 1.2;
+  const carriageWhiteSector = createWhiteSector();
 
   const lathe = (
     profile: [number, number][],
@@ -336,17 +366,17 @@ function addLiteShells(
   // stay visible), CURTA band r23.8.
   attach('shell_body', lathe(
     [[0, 0], [24.4, 0], [26.5, 1.6], [26.5, 13], [24.2, 15.4], [21.8, 16.8]],
-    knurl,
+    bodyKnurl,
   ));
   attach('shell_body', lathe(
     [[21.8, 16.8], [21.8, 46], [23.8, 48.6], [23.8, 69.2], [23.1, 70.2], [0, 70.2]],
-    enamel,
+    bodyEnamel,
   ));
   // Carriage: chamfer (carriage-number decal sits on it), knurled
   // ring r26.5, top annulus with white counter sector (20..140deg).
   attach('shell_carriage', lathe(
     [[24.2, 60.2], [26.5, 62.2], [26.5, 74.6], [25.0, 76.8], [20.0, 76.8], [20.0, 72.0]],
-    knurl,
+    carriageKnurl,
   ));
   const ring = (startDeg: number, lengthDeg: number, mat: THREE.MeshStandardMaterial) => {
     const geo = new THREE.RingGeometry(
@@ -360,15 +390,15 @@ function addLiteShells(
     mesh.receiveShadow = true;
     return mesh;
   };
-  attach('shell_carriage', ring(20, 120, whiteSector));
-  attach('shell_carriage', ring(140, 240, enamel));
+  attach('shell_carriage', ring(20, 120, carriageWhiteSector));
+  attach('shell_carriage', ring(140, 240, carriageEnamel));
   // Cover disc so carriage internals do not show through the top
   // opening; sector rings continue the white/black display split
   // over the dial area (dial digits themselves are omitted in lite).
   const discGeo = new THREE.CircleGeometry(20.0, 96);
   discGeo.translate(0, 0, 78.4);
   geometries.push(discGeo);
-  const disc = new THREE.Mesh(discGeo, enamel);
+  const disc = new THREE.Mesh(discGeo, carriageEnamel);
   disc.receiveShadow = true;
   attach('shell_carriage', disc);
   const innerRing = (startDeg: number, lengthDeg: number, mat: THREE.MeshStandardMaterial) => {
@@ -381,8 +411,8 @@ function addLiteShells(
     geometries.push(geo);
     return new THREE.Mesh(geo, mat);
   };
-  attach('shell_carriage', innerRing(20, 120, whiteSector));
-  attach('shell_carriage', innerRing(140, 240, enamel));
+  attach('shell_carriage', innerRing(20, 120, carriageWhiteSector));
+  attach('shell_carriage', innerRing(140, 240, carriageEnamel));
   // Dial window marks (digit discs are under the cover disc in lite)
   const windowTex = makeDecalTexture((ctx, w, h) => {
     ctx.fillStyle = '#17181a';
@@ -392,6 +422,7 @@ function addLiteShells(
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('0', w / 2, h / 2 + 2);
   }, 128, 96);
+  textures.push(windowTex);
   const windowMat = new THREE.MeshStandardMaterial({
     map: windowTex, transparent: true, alphaTest: 0.04,
     roughness: 0.6, metalness: 0.0, envMapIntensity: 0.55,
@@ -417,7 +448,8 @@ function addLiteShells(
       ctx.fillText(ch, (i + 0.5) * w / 5, h / 2 + 4);
     });
   }, 1024, 208);
-  const curta = curvedPatch(-106, -31, 53.8, 59.4, () => 23.95, curtaTex);
+  textures.push(curtaTex);
+  const curta = curvedPatch(-106, -31, 53.8, 59.4, () => 23.95, curtaTex, geometries, materials);
   attach('shell_body', curta);
   // Carriage-position indicator arrow at angle ~0 on the band.
   const arrowTex = makeDecalTexture((ctx, w, h) => {
@@ -428,7 +460,8 @@ function addLiteShells(
     ctx.lineTo(w / 2 - 11, h - 14); ctx.lineTo(w / 2 - 11, 96);
     ctx.lineTo(w / 2 - 34, 96); ctx.closePath(); ctx.fill();
   }, 128, 192);
-  const arrow = curvedPatch(-7, 7, 55.4, 61.2, () => 23.95, arrowTex);
+  textures.push(arrowTex);
+  const arrow = curvedPatch(-7, 7, 55.4, 61.2, () => 23.95, arrowTex, geometries, materials);
   attach('shell_body', arrow);
 }
 
@@ -444,6 +477,8 @@ export function buildStepCurtaModel(
   let disposed = false;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+  let liteResourceCount: { geometries: number; materials: number; textures: number } | null = null;
 
   const setup = (
     scene: THREE.Group,
@@ -540,8 +575,8 @@ export function buildStepCurtaModel(
         addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
       }
 
-      if (smoothLite) addLiteShells(result, geometries, materials);
-      addPrintedMarkings(result);
+      if (smoothLite) addLiteShells(result, geometries, materials, textures);
+      addPrintedMarkings(result, geometries, materials, textures);
       root.add(model);
       interactables.length = 0;
       interactables.push(...semanticInteractables);
@@ -567,6 +602,11 @@ export function buildStepCurtaModel(
       const lite = setup(gltf.scene, true);
       nodes = lite.nodes;
       liteModel = lite.model;
+      liteResourceCount = {
+        geometries: geometries.length,
+        materials: materials.length,
+        textures: textures.length,
+      };
       onReady?.();
     })
     .catch((err) => {
@@ -585,7 +625,18 @@ export function buildStepCurtaModel(
         if (disposed) return;
         try {
           const detail = setup(gltf.scene);
-          if (liteModel) root.remove(liteModel);
+          if (liteModel) {
+            root.remove(liteModel);
+            if (liteResourceCount) {
+              const liteGeometries = geometries.splice(0, liteResourceCount.geometries);
+              const liteMaterials = materials.splice(0, liteResourceCount.materials);
+              const liteTextures = textures.splice(0, liteResourceCount.textures);
+              liteTextures.forEach((tex) => tex.dispose());
+              liteMaterials.forEach((mat) => mat.dispose());
+              liteGeometries.forEach((geo) => geo.dispose());
+              liteResourceCount = null;
+            }
+          }
           liteModel = null;
           nodes = detail.nodes;
           onReady?.();
@@ -786,6 +837,7 @@ export function buildStepCurtaModel(
 
   const dispose = (): void => {
     disposed = true;
+    textures.forEach((tex) => tex.dispose());
     geometries.forEach((geo) => geo.dispose());
     materials.forEach((m) => m.dispose());
   };
