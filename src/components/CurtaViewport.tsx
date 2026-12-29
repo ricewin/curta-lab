@@ -38,6 +38,7 @@ export interface CurtaViewportProps {
   onTapCrank: () => void;
   onTapCarriage: () => void;
   onTapClear: () => void;
+  onTapReverse: () => void;
   onTapSlider: (index: number) => void;
 }
 
@@ -53,6 +54,7 @@ export function CurtaViewport({
   onTapCrank,
   onTapCarriage,
   onTapClear,
+  onTapReverse,
   onTapSlider,
 }: CurtaViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -63,9 +65,10 @@ export function CurtaViewport({
     onTapCrank,
     onTapCarriage,
     onTapClear,
+    onTapReverse,
     onTapSlider,
   });
-  callbacksRef.current = { onTapCrank, onTapCarriage, onTapClear, onTapSlider };
+  callbacksRef.current = { onTapCrank, onTapCarriage, onTapClear, onTapReverse, onTapSlider };
 
   const rigRef = useRef<CurtaModelRig | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
@@ -184,6 +187,7 @@ export function CurtaViewport({
       counterValue: state.counterValue,
       carriagePos: state.carriagePos,
       isSubtractMode: state.isSubtractMode,
+      counterReversed: state.counterReversed,
       cutaway,
       exploded,
       highlight,
@@ -339,6 +343,8 @@ export function CurtaViewport({
         callbacksRef.current.onTapCarriage();
       } else if (data.interactType === 'clear') {
         callbacksRef.current.onTapClear();
+      } else if (data.interactType === 'reverse') {
+        callbacksRef.current.onTapReverse();
       } else if (data.interactType === 'slider' && typeof data.sliderIndex === 'number') {
         callbacksRef.current.onTapSlider(data.sliderIndex);
       }
@@ -406,6 +412,7 @@ export function CurtaViewport({
       counterValue: state.counterValue,
       carriagePos: state.carriagePos,
       isSubtractMode: state.isSubtractMode,
+      counterReversed: state.counterReversed,
       cutaway,
       exploded,
       highlight,

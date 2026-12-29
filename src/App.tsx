@@ -149,6 +149,13 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleReverse = useCallback(() => {
+    setCurta((prev) => {
+      audioRef.current?.playCarriageShift();
+      return { ...prev, counterReversed: !prev.counterReversed };
+    });
+  }, []);
+
   const handleShiftCarriage = useCallback((delta: number) => {
     setCurta((prev) => {
       const nextPos = Math.max(1, Math.min(MAX_CARRIAGE, prev.carriagePos + delta));
@@ -256,6 +263,7 @@ export default function App() {
             ...p,
             carriagePos: 1,
             isSubtractMode: false,
+            counterReversed: false,
             sliders: valueToSliders(123),
           }));
         });
@@ -309,6 +317,33 @@ export default function App() {
         schedule(3790, () => handleTurnCrank());
         schedule(4460, () => handleTurnCrank());
         schedule(5200, () => setIsDemoRunning(false));
+      } else if (demoKind === 'reverse-div') {
+        // Subtractive division 42 / 7: reversing lever down, crank
+        // lifted; each subtract turn counts the quotient up.
+        handleFocusScene({
+          cameraPreset: 'registers',
+          cutaway: 0.58,
+          exploded: 0.2,
+          highlight: 'registers',
+        });
+        setCurta({
+          ...createInitialCurtaState(),
+          resultValue: 42,
+          sliders: valueToSliders(7),
+        });
+        schedule(450, () => {
+          audioRef.current?.playCarriageShift();
+          audioRef.current?.playCrankLift(true);
+          setCurta((p) => ({ ...p, counterReversed: true, isSubtractMode: true }));
+        });
+        schedule(1150, () => handleTurnCrank());
+        schedule(1900, () => handleTurnCrank());
+        schedule(2650, () => handleTurnCrank());
+        schedule(3400, () => {
+          audioRef.current?.playCrankLift(false);
+          setCurta((p) => ({ ...p, isSubtractMode: false }));
+          setIsDemoRunning(false);
+        });
       } else if (demoKind === 'carry-clear') {
         // 999 + 1 = 1000 ripple carry, then clearing lever sweep
         handleFocusScene({
@@ -363,6 +398,7 @@ export default function App() {
         onTapCrank={handleTurnCrank}
         onTapCarriage={handleTapCarriage}
         onTapClear={() => handleClear('result')}
+        onTapReverse={handleToggleReverse}
         onTapSlider={handleTapSlider}
       />
 
@@ -407,6 +443,7 @@ export default function App() {
           sliders={curta.sliders}
           carriagePos={curta.carriagePos}
           isSubtractMode={curta.isSubtractMode}
+          counterReversed={curta.counterReversed}
           isTurning={isTurning}
           viewStyle={viewStyle}
           cutaway={cutaway}
@@ -417,6 +454,7 @@ export default function App() {
           onClearSliders={handleClearSliders}
           onTurnCrank={handleTurnCrank}
           onToggleSubtract={handleToggleSubtract}
+          onToggleReverse={handleToggleReverse}
           onShiftCarriage={handleShiftCarriage}
           onClear={handleClear}
           onSelectViewStyle={handleSelectViewStyle}

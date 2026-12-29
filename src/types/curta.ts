@@ -33,7 +33,7 @@ export interface CurtaState {
   carriagePos: number;
   /** Crank vertical state: false = down (+1 add), true = lifted (-1 subtract) */
   isSubtractMode: boolean;
-  /** Which direction the counter counts (normal: +1 when down, -1 when lifted) */
+  /** Reversing lever down: counter counts opposite (add -1, subtract +1) */
   counterReversed: boolean;
   /** History log of last operations for quick display */
   history: OperationEntry[];
@@ -82,7 +82,7 @@ export interface LessonItem {
   exploded: number;
   highlight: HighlightPart;
   demoActionLabel: string;
-  demoKind: 'add-step' | 'sub-complement' | 'mul-shift' | 'carry-clear';
+  demoKind: 'add-step' | 'sub-complement' | 'mul-shift' | 'carry-clear' | 'reverse-div';
 }
 
 export interface ChallengeItem {

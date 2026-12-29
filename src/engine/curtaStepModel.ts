@@ -53,6 +53,7 @@ export interface CurtaModelRig {
     counterValue: number;
     carriagePos: number;
     isSubtractMode: boolean;
+    counterReversed: boolean;
     cutaway: number;
     exploded: number;
     highlight: HighlightPart;
@@ -156,6 +157,7 @@ const HIGHLIGHT_NODES: Record<string, string[]> = {
   crank: ['crank_handle', 'main_shaft'],
   carriage: ['carriage_core', 'shell_carriage'],
   registers: [
+    'reverse_lever',
     'carry_mech',
     ...CARRY_LEVERS,
     ...CARRY_GEARS,
@@ -388,17 +390,19 @@ function addLiteShells(
   };
 
   // Body: knurled base r26.5, slotted body (r21.8 so setting drums
-  // stay visible), CURTA band r23.8.
+  // stay visible), CURTA band r23.8. The band ledge starts above
+  // the drum glyphs (z45.4..47.8); an earlier flare from z46 hid
+  // the top of the selected digit.
   attach('shell_body', lathe(
     [[0, 0], [24.4, 0], [26.5, 1.6], [26.5, 13], [24.2, 15.4], [21.8, 16.8]],
     bodyKnurl,
   ));
   attach('shell_body', lathe(
-    [[21.8, 16.8], [21.8, 46], [23.8, 48.6], [23.8, 69.2], [23.1, 70.2], [0, 70.2]],
+    [[21.8, 16.8], [21.8, 48.4], [23.8, 49.6], [23.8, 69.2], [23.1, 70.2], [0, 70.2]],
     bodyEnamel,
   ));
   // Carriage: chamfer (carriage-number decal sits on it), knurled
-  // ring r26.5, top annulus with white counter sector (20..140deg).
+  // ring r26.5, top annulus with white counter sector (15..145deg).
   attach('shell_carriage', lathe(
     [[24.2, 60.2], [26.5, 62.2], [26.5, 74.6], [25.0, 76.8], [20.0, 76.8], [20.0, 72.0]],
     carriageKnurl,
@@ -415,8 +419,8 @@ function addLiteShells(
     mesh.receiveShadow = true;
     return mesh;
   };
-  attach('shell_carriage', ring(20, 120, carriageWhiteSector));
-  attach('shell_carriage', ring(140, 240, carriageEnamel));
+  attach('shell_carriage', ring(15, 130, carriageWhiteSector));
+  attach('shell_carriage', ring(145, 230, carriageEnamel));
   // Cover disc so carriage internals do not show through the top
   // opening; sector rings continue the white/black display split
   // over the dial area (dial digits themselves are omitted in lite).
@@ -436,8 +440,8 @@ function addLiteShells(
     geometries.push(geo);
     return new THREE.Mesh(geo, mat);
   };
-  attach('shell_carriage', innerRing(20, 120, carriageWhiteSector));
-  attach('shell_carriage', innerRing(140, 240, carriageEnamel));
+  attach('shell_carriage', innerRing(15, 130, carriageWhiteSector));
+  attach('shell_carriage', innerRing(145, 230, carriageEnamel));
   // Dial window marks (digit discs are under the cover disc in lite)
   const windowTex = makeDecalTexture((ctx, w, h) => {
     ctx.fillStyle = '#17181a';
@@ -488,6 +492,82 @@ function addLiteShells(
   textures.push(arrowTex);
   const arrow = curvedPatch(-7, 7, 55.4, 61.2, () => 23.95, arrowTex, geometries, materials);
   attach('shell_body', arrow);
+}
+
+// Setting-drum slot occluders (lite only). The lite lathe shell has
+// no slot columns, and the simplified drum glyphs read wider, so the
+// neighbouring digit (the white "1" next to "0") shows beside the
+// selected one. Radial side walls alone did not hide it at oblique
+// angles, so rebuild the slotted-body columns as an enamel
+// cylindrical patch at the detail column radius (r22.75) with a
+// narrow window (half-angle 2.7deg) at each drum, plus radial side
+// walls at the window edges for depth. The selected digit and lever
+// arm still fit the window; the patch top tucks inside the shell
+// flare toward the CURTA band.
+function addSlotOccluders(
+  nodes: Map<string, RigNode>,
+  geometries: THREE.BufferGeometry[],
+  materials: THREE.Material[],
+): void {
+  const node = nodes.get('shell_body')!;
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x2a2b2f, roughness: 0.34, metalness: 0.4,
+    envMapIntensity: 1.0, side: THREE.DoubleSide, transparent: true,
+  });
+  applyFinish(mat);
+  materials.push(mat);
+  node.mats.push(mat);
+  const DEG = Math.PI / 180;
+  const HALF_OPEN = 2.7;
+  const R = 22.75;
+  const Z0 = 43.2;
+  const Z1 = 49.0;
+  const addMesh = (geo: THREE.BufferGeometry) => {
+    geometries.push(geo);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    node.obj.add(mesh);
+    node.meshes.push(mesh);
+  };
+  // Column patch between consecutive windows, extended past the
+  // end drums. Drum centres at model angles 0,-20,...,-140deg.
+  // CylinderGeometry theta maps to model angle phi as theta=phi+90
+  // after rotateX(pi/2) puts the cylinder axis on model Z.
+  const spans: [number, number][] = [];
+  spans.push([HALF_OPEN, 12]);
+  for (let i = 0; i < SLIDER_COUNT - 1; i++) {
+    spans.push([-20 * (i + 1) + HALF_OPEN, -20 * i - HALF_OPEN]);
+  }
+  spans.push([-152, -140 - HALF_OPEN]);
+  for (const [from, to] of spans) {
+    const geo = new THREE.CylinderGeometry(
+      R, R, Z1 - Z0, 24, 1, true,
+      (from + 90) * DEG, (to - from) * DEG,
+    );
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0, (Z0 + Z1) / 2);
+    addMesh(geo);
+  }
+  // Radial side walls at each window edge (r20.8..22.75).
+  for (let i = 0; i < SLIDER_COUNT; i++) {
+    for (const side of [-1, 1]) {
+      const phi = (-20 * i + side * HALF_OPEN) * DEG;
+      const cos = Math.cos(phi);
+      const sin = Math.sin(phi);
+      const corners: [number, number][] = [
+        [20.8, Z0], [R, Z0], [R, Z1], [20.8, Z1],
+      ];
+      const positions = new Float32Array(
+        corners.flatMap(([r, z]) => [r * cos, r * sin, z]),
+      );
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      geo.computeVertexNormals();
+      addMesh(geo);
+    }
+  }
 }
 
 export function buildStepCurtaModel(
@@ -596,11 +676,16 @@ export function buildStepCurtaModel(
       addSemanticMeshes(['crank_handle', 'main_shaft'], { interactType: 'crank' });
       addSemanticMeshes(['carriage_core', 'shell_carriage'], { interactType: 'carriage' });
       addSemanticMeshes(['clear_lever'], { interactType: 'clear' });
+      addSemanticMeshes(['reverse_lever'], { interactType: 'reverse' });
       for (let i = 0; i < SLIDER_COUNT; i++) {
         addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
       }
 
       if (smoothLite) addLiteShells(result, geometries, materials, textures);
+      // rev2b STEP slot walls hide the neighbouring digit on their own
+      // (verified: occluders changed 37px), so only the lite lathe
+      // shell, which has no slot walls, still needs the occluders.
+      if (smoothLite) addSlotOccluders(result, geometries, materials);
       addPrintedMarkings(result, geometries, materials, textures, smoothLite);
       root.add(model);
       interactables.length = 0;
@@ -691,6 +776,10 @@ export function buildStepCurtaModel(
   let currentCarriageStep = 0;
   let targetSubtract = false;
   let currentLift = 0;
+  // Reversing lever: geometry rests in the upper (normal) position;
+  // pushed down it reverses the revolution counter gearing.
+  let targetReverse = false;
+  let currentReverse = 0;
   let targetCutaway = 0;
   let currentCutaway = 0;
   let targetExploded = 0;
@@ -760,6 +849,7 @@ export function buildStepCurtaModel(
     targetCounterDigits = nextCounterDigits;
     targetCarriagePos = params.carriagePos;
     targetSubtract = params.isSubtractMode;
+    targetReverse = params.counterReversed;
     targetCutaway = THREE.MathUtils.clamp(params.cutaway, 0, 1);
     targetExploded = THREE.MathUtils.clamp(params.exploded, 0, 1);
     activeHighlight = params.highlight;
@@ -1033,6 +1123,10 @@ export function buildStepCurtaModel(
     currentLift = THREE.MathUtils.damp(currentLift, liftTarget, 14, safeDt);
     if (Math.abs(currentLift - liftTarget) > 0.003) moving = true;
 
+    const reverseTarget = targetReverse ? 1 : 0;
+    currentReverse = THREE.MathUtils.damp(currentReverse, reverseTarget, 14, safeDt);
+    if (Math.abs(currentReverse - reverseTarget) > 0.003) moving = true;
+
     const targetStep = targetCarriagePos - 1;
     currentCarriageStep = THREE.MathUtils.damp(currentCarriageStep, targetStep, 11, safeDt);
     if (Math.abs(currentCarriageStep - targetStep) > 0.002) moving = true;
@@ -1056,6 +1150,10 @@ export function buildStepCurtaModel(
     // Crank: lift (subtract) + rotation; drum/shaft/handle are children
     n('crank_lift').obj.position.z += currentLift * 3.0;
     n('crank_rot').obj.rotation.z = crankAngle;
+
+    // Reversing lever slides down ~3.5mm into the reverse position
+    // (travel estimated; the STEP geometry is the upper position).
+    n('reverse_lever').obj.position.z -= currentReverse * 3.5;
 
     // Carriage: lift while shifting or while the clearing lever
     // sweeps (it only snaps down with the lever on a stop), plus

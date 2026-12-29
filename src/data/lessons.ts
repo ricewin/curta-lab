@@ -100,6 +100,20 @@ export const MECHANISM_LESSONS: LessonItem[] = [
     demoActionLabel: '999 + 1 の桁上がりを実演',
     demoKind: 'carry-clear',
   },
+  {
+    id: 'reverse-division',
+    number: '05',
+    title: '反転レバーと割り算',
+    subtitle: '背面のレバーで回転数の向きを反転',
+    body: '本体背面の反転レバーは上が通常位置、下げると回転カウンタ（白い表示部）の増減が反転します。減算で割る方法では、ハンドルを引き上げて引くたびにカウンタが1ずつ増え、商がそのまま積み上がります。',
+    keyPoint: '42 ÷ 7 なら、反転レバーを下げて「−7」を繰り返すだけ。結果が0になったとき回転数は6＝商を示します。',
+    cameraPreset: 'registers',
+    cutaway: 0.58,
+    exploded: 0.2,
+    highlight: 'registers',
+    demoActionLabel: '42 ÷ 7 の減算除法を実演',
+    demoKind: 'reverse-div',
+  },
 ];
 
 export const CHALLENGES: ChallengeItem[] = [

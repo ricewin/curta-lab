@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ArrowUpDown,
   RotateCcw,
   RotateCw,
   Trash2,
@@ -16,6 +17,7 @@ interface CalculatorDockProps {
   sliders: number[];
   carriagePos: number;
   isSubtractMode: boolean;
+  counterReversed: boolean;
   isTurning: boolean;
   viewStyle: ViewStyle;
   cutaway: number;
@@ -26,6 +28,7 @@ interface CalculatorDockProps {
   onClearSliders: () => void;
   onTurnCrank: () => void;
   onToggleSubtract: () => void;
+  onToggleReverse: () => void;
   onShiftCarriage: (delta: number) => void;
   onClear: (target: ClearTarget) => void;
   onSelectViewStyle: (style: ViewStyle) => void;
@@ -38,6 +41,7 @@ export function CalculatorDock({
   sliders,
   carriagePos,
   isSubtractMode,
+  counterReversed,
   isTurning,
   viewStyle,
   cutaway,
@@ -48,6 +52,7 @@ export function CalculatorDock({
   onClearSliders,
   onTurnCrank,
   onToggleSubtract,
+  onToggleReverse,
   onShiftCarriage,
   onClear,
   onSelectViewStyle,
@@ -257,7 +262,7 @@ export function CalculatorDock({
           </div>
 
           {/* Row 3: Primary Tactile Action Controls (thumb-zone >= 48px) */}
-          <div className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-1.5 sm:gap-2">
             {/* + / - Lift Lever Toggle */}
             <button
               type="button"
@@ -274,6 +279,25 @@ export function CalculatorDock({
               </span>
               <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
                 {isSubtractMode ? '引き上げ' : '通常'}
+              </span>
+            </button>
+
+            {/* Reversing Lever Toggle (up = normal, down = counter reversed) */}
+            <button
+              type="button"
+              onClick={onToggleReverse}
+              aria-pressed={counterReversed}
+              aria-label="反転レバー"
+              title="反転レバー：下にすると回転数の増減が反転（除算用）"
+              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2.5 transition-all active:scale-[0.97] ${
+                counterReversed
+                  ? 'border-[#d4a24c] bg-[#3a2f16] text-[#f3dfae]'
+                  : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
+              }`}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
+                反転{counterReversed ? '・下' : '・上'}
               </span>
             </button>
 
