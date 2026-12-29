@@ -38,6 +38,7 @@ export interface CurtaViewportProps {
   onTapCrank: () => void;
   onTapCarriage: () => void;
   onTapClear: () => void;
+  onClearDragEnd: (values: { resultValue: number; counterValue: number }) => void;
   onTapReverse: () => void;
   onTapSlider: (index: number) => void;
 }
@@ -54,6 +55,7 @@ export function CurtaViewport({
   onTapCrank,
   onTapCarriage,
   onTapClear,
+  onClearDragEnd,
   onTapReverse,
   onTapSlider,
 }: CurtaViewportProps) {
@@ -65,10 +67,11 @@ export function CurtaViewport({
     onTapCrank,
     onTapCarriage,
     onTapClear,
+    onClearDragEnd,
     onTapReverse,
     onTapSlider,
   });
-  callbacksRef.current = { onTapCrank, onTapCarriage, onTapClear, onTapReverse, onTapSlider };
+  callbacksRef.current = { onTapCrank, onTapCarriage, onTapClear, onClearDragEnd, onTapReverse, onTapSlider };
 
   const rigRef = useRef<CurtaModelRig | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
@@ -306,34 +309,125 @@ export function CurtaViewport({
       camTransitionRef.current.active = false;
     });
 
-    // Raycasting for direct 3D touch/click interaction (crank, carriage, clear lever, sliders)
+    // Raycasting for direct 3D touch/click interaction (crank,
+    // carriage, clear lever, sliders). The clearing lever can also be
+    // dragged around by hand: grab it and sweep; dials it passes
+    // clear, a full turn clears both registers. A plain tap on it
+    // clears both (animated full sweep via App).
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
     let downTime = 0;
 
+    const pickPart = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(rig.interactables, false);
+      return hits[0] ?? null;
+    };
+
+    interface ClearDragState {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      planeY: number;
+      lastAngle: number;
+      totalDelta: number;
+      moved: boolean;
+    }
+    let clearDragState: ClearDragState | null = null;
+    const dragPlane = new THREE.Plane();
+    const dragPoint = new THREE.Vector3();
+
+    const pointerAngle = (e: PointerEvent, planeY: number): number | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      dragPlane.set(new THREE.Vector3(0, 1, 0), -planeY);
+      if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return null;
+      return rig.clearPointerAngle(dragPoint);
+    };
+
+    // Capture phase: grabbing the lever must win over OrbitControls.
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
       downTime = performance.now();
+      if (clearDragState) return;
+      const hit = pickPart(e);
+      const type = (hit?.object.userData as { interactType?: string })
+        ?.interactType;
+      if (!hit || type !== 'clear') return;
+      const angle = pointerAngle(e, hit.point.y);
+      if (angle === null || !rig.beginClearDrag()) return;
+      clearDragState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        planeY: hit.point.y,
+        lastAngle: angle,
+        totalDelta: 0,
+        moved: false,
+      };
+      controls.enabled = false;
+      renderer.domElement.setPointerCapture(e.pointerId);
+      renderer.domElement.style.cursor = 'grabbing';
+      e.stopPropagation();
+      e.preventDefault();
+      requestRender();
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = clearDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) {
+        drag.moved = true;
+      }
+      const angle = pointerAngle(e, drag.planeY);
+      if (angle === null) return;
+      let delta = angle - drag.lastAngle;
+      delta = ((delta + 540) % 360) - 180;
+      drag.lastAngle = angle;
+      drag.totalDelta += delta;
+      rig.dragClearBy(drag.totalDelta);
+      requestRender();
+    };
+
+    const finishClearDrag = (e: PointerEvent) => {
+      const drag = clearDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      clearDragState = null;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      if (!drag.moved) {
+        // Plain tap: animated full sweep clearing both registers.
+        rig.cancelClearDrag();
+        callbacksRef.current.onTapClear();
+      } else {
+        const values = rig.endClearDrag();
+        if (values) callbacksRef.current.onClearDragEnd(values);
+      }
+      requestRender();
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (clearDragState) {
+        finishClearDrag(e);
+        return;
+      }
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       const elapsed = performance.now() - downTime;
       // Only treat short non-drag gestures as 3D part taps
       if (dist > 9 || elapsed > 360) return;
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      const hit = pickPart(e);
+      if (!hit) return;
 
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(rig.interactables, false);
-      if (hits.length === 0) return;
-
-      const data = hits[0].object.userData as {
+      const data = hit.object.userData as {
         interactType?: string;
         sliderIndex?: number;
       };
@@ -350,8 +444,10 @@ export function CurtaViewport({
       }
     };
 
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', finishClearDrag);
 
     // WebGL context loss/restore safety
     const onContextLost = (e: Event) => {
@@ -387,8 +483,10 @@ export function CurtaViewport({
       ro.disconnect();
       controls.removeEventListener('change', requestRender);
       controls.dispose();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown, true);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', finishClearDrag);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       rig.dispose();

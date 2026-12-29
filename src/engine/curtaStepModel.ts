@@ -47,6 +47,16 @@ export interface CurtaModelRig {
   interactables: THREE.Object3D[];
   triggerCrank: (isSubtract: boolean, carryDigits: number[], durationSec?: number) => void;
   triggerClear: (target: 'result' | 'counter' | 'both') => void;
+  /** Direct clearing-lever drag. begin returns false while a crank/
+   * clear plan is queued or running (tap-to-clear still queues). */
+  beginClearDrag: () => boolean;
+  dragClearBy: (deltaDeg: number) => void;
+  /** Release: snap to the nearest stop, clearing dials passed on the
+   * way; returns the registers' remaining values for App state. */
+  endClearDrag: () => { resultValue: number; counterValue: number } | null;
+  cancelClearDrag: () => void;
+  /** Carriage-local angle (deg) of a world point around the axis. */
+  clearPointerAngle: (worldPoint: THREE.Vector3) => number | null;
   setTargets: (params: {
     sliders: number[];
     resultValue: number;
@@ -676,6 +686,22 @@ export function buildStepCurtaModel(
       addSemanticMeshes(['crank_handle', 'main_shaft'], { interactType: 'crank' });
       addSemanticMeshes(['carriage_core', 'shell_carriage'], { interactType: 'carriage' });
       addSemanticMeshes(['clear_lever'], { interactType: 'clear' });
+      // Invisible annulus proxy so the clearing lever can be grabbed
+      // anywhere on its ring (the ball/arm alone is a tiny target,
+      // often behind the crank). It sits above the carriage top
+      // (z76.8) and below the crank arm, so crank taps still win by
+      // ray distance; the hub (r<9) is excluded.
+      const clearProxyGeo = new THREE.RingGeometry(9, 18, 64);
+      geometries.push(clearProxyGeo);
+      const clearProxyMat = new THREE.MeshBasicMaterial({
+        transparent: true, opacity: 0, depthWrite: false, colorWrite: false,
+      });
+      materials.push(clearProxyMat as unknown as THREE.MeshStandardMaterial);
+      const clearProxy = new THREE.Mesh(clearProxyGeo, clearProxyMat);
+      clearProxy.position.z = 82;
+      clearProxy.userData = { interactType: 'clear' };
+      result.get('clear_lever')!.obj.add(clearProxy);
+      semanticInteractables.push(clearProxy);
       addSemanticMeshes(['reverse_lever'], { interactType: 'reverse' });
       for (let i = 0; i < SLIDER_COUNT; i++) {
         addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
@@ -824,13 +850,32 @@ export function buildStepCurtaModel(
     /** Per-digit from/to plus lever travel (deg) where it is driven. */
     result: { from: number; to: number; pass: number | null }[];
     counter: { from: number; to: number; pass: number | null }[];
+    /** Lift amount at plan start (1 when snapping after a drag). */
+    liftFrom?: number;
   }
+  interface ClearDragDigit {
+    from: number;
+    to: number;
+    /** Dial angle (deg); reps at +/-360 are checked against the
+     * swept interval so a full turn in either direction passes it. */
+    dial: number;
+    progress: number;
+  }
+  interface ClearDrag {
+    startAngle: number;
+    angle: number;
+    min: number;
+    max: number;
+    result: ClearDragDigit[];
+    counter: ClearDragDigit[];
+  }
+  let clearDrag: ClearDrag | null = null;
   let planSeq = 0;
   const crankSeqs: number[] = [];
   let activeClear: ClearPlan | null = null;
   const pendingClears: ClearPlan[] = [];
   let clearProgress = 1;
-  let clearLeverAngle = CLEAR.geometryRest;
+  let clearLeverAngle: number = CLEAR.geometryRest;
   let clearLiftAmt = 0;
 
   const setTargets: CurtaModelRig['setTargets'] = (params) => {
@@ -987,6 +1032,150 @@ export function buildStepCurtaModel(
     });
   };
 
+
+  // Direct lever drag: the user sweeps the lever by hand. Dials the
+  // lever passes are driven forward to zero (ratcheted: dragging back
+  // over a dial does not un-clear it); a full 360deg sweep passes
+  // every dial and clears both registers. On release the lever snaps
+  // to the nearest sector-boundary stop (the carriage only drops
+  // there), clearing any dials passed during the snap.
+  const dragDigits = (
+    kind: 'result' | 'counter',
+    targets: number[],
+  ): ClearDragDigit[] =>
+    targets.map((from, i) => {
+      const dial = dialAngleDeg(kind, i);
+      const delta = ((10 - (((Math.round(from) % 10) + 10) % 10)) % 10);
+      return { from, to: from + delta, dial, progress: 0 };
+    });
+
+  const beginClearDrag: CurtaModelRig['beginClearDrag'] = () => {
+    if (!nodes || clearDrag || activePlan || activeClear ||
+        pendingPlans.length > 0 || pendingClears.length > 0) {
+      return false;
+    }
+    // Settle any residual damping so drag starts from exact digits.
+    targetResultUnwrapped.forEach((v, i) => (currentResultDigits[i] = v));
+    targetCounterUnwrapped.forEach((v, i) => (currentCounterDigits[i] = v));
+    clearDrag = {
+      startAngle: clearLeverAngle,
+      angle: clearLeverAngle,
+      min: clearLeverAngle,
+      max: clearLeverAngle,
+      result: dragDigits('result', targetResultUnwrapped),
+      counter: dragDigits('counter', targetCounterUnwrapped),
+    };
+    return true;
+  };
+
+  const dragClearBy: CurtaModelRig['dragClearBy'] = (deltaDeg) => {
+    if (!clearDrag) return;
+    const angle = THREE.MathUtils.clamp(
+      clearDrag.startAngle + deltaDeg,
+      clearDrag.startAngle - 360,
+      clearDrag.startAngle + 360,
+    );
+    clearDrag.angle = angle;
+    clearDrag.min = Math.min(clearDrag.min, angle);
+    clearDrag.max = Math.max(clearDrag.max, angle);
+    for (const d of [...clearDrag.result, ...clearDrag.counter]) {
+      for (const rep of [d.dial - 360, d.dial, d.dial + 360]) {
+        if (rep < clearDrag.min || rep > clearDrag.max) continue;
+        const overshoot = Math.max(clearDrag.max - rep, rep - clearDrag.min);
+        d.progress = Math.max(
+          d.progress, smoothstep(overshoot / CLEAR.digitSpanDeg));
+      }
+    }
+  };
+
+  const endClearDrag: CurtaModelRig['endClearDrag'] = () => {
+    if (!clearDrag) return null;
+    const drag = clearDrag;
+    clearDrag = null;
+    // Nearest stop (15/145deg modulo 360) to the release angle.
+    let snapAngle = drag.angle;
+    let best = Infinity;
+    for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
+      const cand = stop + 360 * Math.round((drag.angle - stop) / 360);
+      if (Math.abs(cand - drag.angle) < best) {
+        best = Math.abs(cand - drag.angle);
+        snapAngle = cand;
+      }
+    }
+    const arcDeg = snapAngle - drag.angle;
+    const lo = Math.min(drag.min, snapAngle);
+    const hi = Math.max(drag.max, snapAngle);
+    const planDigits = (
+      digits: ClearDragDigit[],
+      current: number[],
+      targets: number[],
+    ) =>
+      digits.map((d, i) => {
+        const reps = [d.dial - 360, d.dial, d.dial + 360];
+        const cleared = reps.some((rep) => rep >= lo && rep <= hi);
+        if (!cleared) return { from: current[i], to: targets[i], pass: null };
+        const snapRep = reps.find(
+          (rep) =>
+            rep >= Math.min(drag.angle, snapAngle) &&
+            rep <= Math.max(drag.angle, snapAngle),
+        );
+        const pass =
+          arcDeg !== 0 && snapRep !== undefined
+            ? Math.abs(snapRep - drag.angle)
+            : 0;
+        return { from: current[i], to: d.to, pass };
+      });
+    const result = planDigits(drag.result, currentResultDigits, targetResultUnwrapped);
+    const counter = planDigits(drag.counter, currentCounterDigits, targetCounterUnwrapped);
+    const slow = Number(params.get('clearSlow')) || 1;
+    pendingClears.push({
+      seq: planSeq++,
+      target: 'both',
+      fromAngle: drag.angle,
+      arcDeg,
+      duration:
+        Math.max(0.18, (Math.abs(arcDeg) / 360) * CLEAR.secPerTurn) * slow,
+      result,
+      counter,
+      liftFrom: 1,
+    });
+    const remaining = (
+      digits: ClearDragDigit[],
+      targetDigits: number[],
+    ) =>
+      digits.reduce(
+        (sum, d, i) =>
+          sum +
+            ([d.dial - 360, d.dial, d.dial + 360].some(
+              (rep) => rep >= lo && rep <= hi,
+            )
+              ? 0
+              : targetDigits[i]) *
+              10 ** i,
+        0,
+      );
+    return {
+      resultValue: remaining(drag.result, targetResultDigits),
+      counterValue: remaining(drag.counter, targetCounterDigits),
+    };
+  };
+
+  const cancelClearDrag: CurtaModelRig['cancelClearDrag'] = () => {
+    if (!clearDrag) return;
+    clearLeverAngle = clearDrag.startAngle;
+    clearDrag.result.forEach((d, i) => (currentResultDigits[i] = d.from));
+    clearDrag.counter.forEach((d, i) => (currentCounterDigits[i] = d.from));
+    clearDrag = null;
+  };
+
+  const clearPointerAngle: CurtaModelRig['clearPointerAngle'] = (worldPoint) => {
+    const lever = nodes?.get('clear_lever');
+    if (!lever?.obj.parent) return null;
+    lever.obj.parent.updateWorldMatrix(true, false);
+    const local = lever.obj.parent.worldToLocal(worldPoint.clone());
+    return Math.atan2(local.y, local.x) / DEG;
+  };
+
   // Damp toward the unwrapped target. The target only ever increases, so
   // the dial/shaft rotation is always forward (never the shortest path back).
   const dampDigit = (current: number, target: number, lambda: number, dt: number) =>
@@ -1037,7 +1226,18 @@ export function buildStepCurtaModel(
       crankAngle = crankStartAngle - crankFraction * Math.PI * 2; // degPerTurn -360
     }
 
-    if (activePlan && crankFraction !== null) {
+    if (clearDrag) {
+      moving = true;
+      clearLeverAngle = clearDrag.angle;
+      clearLiftAmt = THREE.MathUtils.damp(clearLiftAmt, 1, 10, safeDt);
+      const applyDrag = (digits: number[], planned: ClearDragDigit[]) => {
+        planned.forEach((d, i) => {
+          digits[i] = d.from + (d.to - d.from) * d.progress;
+        });
+      };
+      applyDrag(currentResultDigits, clearDrag.result);
+      applyDrag(currentCounterDigits, clearDrag.counter);
+    } else if (activePlan && crankFraction !== null) {
       const applyPlan = (digits: number[], planned: PlannedDigit[]) => {
         for (let i = 0; i < planned.length; i++) {
           const p = planned[i];
@@ -1069,9 +1269,13 @@ export function buildStepCurtaModel(
       const travel = ease * Math.abs(activeClear.arcDeg);
       clearLeverAngle =
         activeClear.fromAngle + Math.sign(activeClear.arcDeg) * travel;
-      clearLiftAmt = Math.min(
-        smoothstep(clearProgress / CLEAR.liftSpan),
-        smoothstep((1 - clearProgress) / CLEAR.liftSpan),
+      clearLiftAmt = Math.max(
+        Math.min(
+          smoothstep(clearProgress / CLEAR.liftSpan),
+          smoothstep((1 - clearProgress) / CLEAR.liftSpan),
+        ),
+        (activeClear.liftFrom ?? 0) *
+          smoothstep((1 - clearProgress) / CLEAR.liftSpan),
       );
       const applyClear = (
         digits: number[],
@@ -1117,6 +1321,12 @@ export function buildStepCurtaModel(
         }
       }
       if (pendingClears.length > 0 || pendingPlans.length > 0) moving = true;
+      if (clearLiftAmt > 0.001) {
+        clearLiftAmt = THREE.MathUtils.damp(clearLiftAmt, 0, 10, safeDt);
+        moving = true;
+      } else {
+        clearLiftAmt = 0;
+      }
     }
 
     const liftTarget = targetSubtract ? 1 : 0;
@@ -1198,7 +1408,18 @@ export function buildStepCurtaModel(
     // children of carry_mech (springs/bearing blocks stay static);
     // gear nodes are children of the receiving shaft, so they rotate
     // with it. In the lite placeholder these nodes are empty.
-    if (activePlan && crankFraction !== null) {
+    if (clearDrag) {
+      moving = true;
+      clearLeverAngle = clearDrag.angle;
+      clearLiftAmt = THREE.MathUtils.damp(clearLiftAmt, 1, 10, safeDt);
+      const applyDrag = (digits: number[], planned: ClearDragDigit[]) => {
+        planned.forEach((d, i) => {
+          digits[i] = d.from + (d.to - d.from) * d.progress;
+        });
+      };
+      applyDrag(currentResultDigits, clearDrag.result);
+      applyDrag(currentCounterDigits, clearDrag.counter);
+    } else if (activePlan && crankFraction !== null) {
       for (const c of activePlan.carries) {
         const amt = carryDropAmount(c.window, crankFraction);
         if (amt <= 0) continue;
@@ -1247,5 +1468,5 @@ export function buildStepCurtaModel(
     materials.forEach((m) => m.dispose());
   };
 
-  return { root, interactables, triggerCrank, triggerClear, setTargets, update, dispose };
+  return { root, interactables, triggerCrank, triggerClear, beginClearDrag, dragClearBy, endClearDrag, cancelClearDrag, clearPointerAngle, setTargets, update, dispose };
 }

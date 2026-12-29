@@ -190,6 +190,35 @@ export default function App() {
     }));
   }, []);
 
+  // Lever dragged by hand: rig already swept it and reports the
+  // registers' remaining values (full turn = both zero).
+  const handleClearDragEnd = useCallback(
+    (values: { resultValue: number; counterValue: number }) => {
+      audioRef.current?.playClearSweep();
+      setCurta((prev) => ({
+        ...prev,
+        resultValue: values.resultValue,
+        counterValue: values.counterValue,
+        history:
+          values.resultValue === 0 && values.counterValue === 0 &&
+          (prev.resultValue !== 0 || prev.counterValue !== 0)
+            ? [
+                {
+                  id: Date.now(),
+                  type: 'clear' as const,
+                  operand: 0,
+                  multiplier: 1,
+                  resultAfter: 0,
+                  hadCarry: false,
+                },
+                ...prev.history,
+              ].slice(0, 12)
+            : prev.history,
+      }));
+    },
+    [],
+  );
+
   // Direct 3D part tap handlers
   const handleTapCarriage = useCallback(() => {
     setCurta((prev) => {
@@ -336,10 +365,12 @@ export default function App() {
           audioRef.current?.playCrankLift(true);
           setCurta((p) => ({ ...p, counterReversed: true, isSubtractMode: true }));
         });
-        schedule(1150, () => handleTurnCrank());
-        schedule(1900, () => handleTurnCrank());
-        schedule(2650, () => handleTurnCrank());
-        schedule(3400, () => {
+        // Six subtract turns: 42 -> 0, counter 0 -> 6 (the quotient),
+        // matching the lesson text.
+        for (let i = 0; i < 6; i++) {
+          schedule(1150 + i * 750, () => handleTurnCrank());
+        }
+        schedule(1150 + 6 * 750, () => {
           audioRef.current?.playCrankLift(false);
           setCurta((p) => ({ ...p, isSubtractMode: false }));
           setIsDemoRunning(false);
@@ -397,8 +428,9 @@ export default function App() {
         clearEvent={clearEvent}
         onTapCrank={handleTurnCrank}
         onTapCarriage={handleTapCarriage}
-        onTapClear={() => handleClear('result')}
+        onTapClear={() => handleClear('both')}
         onTapReverse={handleToggleReverse}
+        onClearDragEnd={handleClearDragEnd}
         onTapSlider={handleTapSlider}
       />
 
@@ -419,7 +451,7 @@ export default function App() {
       {dockCollapsed && (
         <div className="pointer-events-none fixed inset-x-0 bottom-14 z-10 flex justify-center">
           <span className="text-[11px] text-[#a8a298]/80">
-            ドラッグで回転 · ハンドルをタップで計算
+            ドラッグで回転 · ハンドルをタップで計算 · クリアレバーを回すと消去
           </span>
         </div>
       )}
