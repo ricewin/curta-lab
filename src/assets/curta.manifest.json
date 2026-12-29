@@ -197,14 +197,6 @@
    "tap": true,
    "parts": [
     [
-     "100036",
-     5
-    ],
-    [
-     "10005",
-     10
-    ],
-    [
      "10007",
      15
     ],
@@ -810,7 +802,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     30.0,
@@ -890,7 +882,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     28.190778623577252,
@@ -904,15 +896,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -974,7 +958,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     22.981333293569335,
@@ -988,15 +972,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1058,7 +1034,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     15.000000000000004,
@@ -1072,15 +1048,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1142,7 +1110,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     5.209445330007899,
@@ -1156,15 +1124,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1226,7 +1186,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -5.2094453300079095,
@@ -1240,15 +1200,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1310,7 +1262,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -15.000000000000014,
@@ -1324,15 +1276,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1394,7 +1338,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -22.98133329356934,
@@ -1408,15 +1352,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1478,7 +1414,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -28.190778623577252,
@@ -1496,15 +1432,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1578,7 +1506,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -30.0,
@@ -1596,15 +1524,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1678,7 +1598,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -28.19077862357725,
@@ -1696,15 +1616,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1778,7 +1690,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -19.28362829059618,
@@ -1874,7 +1786,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     -10.260604299770062,
@@ -1892,15 +1804,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -1970,7 +1874,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     1.83697019872103e-15,
@@ -1988,15 +1892,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -2066,7 +1962,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     10.260604299770065,
@@ -2084,15 +1980,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -2162,7 +2050,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     19.28362829059618,
@@ -2180,15 +2068,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -2258,7 +2138,7 @@
      0,
      1
     ],
-    "degPerDigit": -36
+    "degPerDigit": 36
    },
    "explode": [
     25.98076211353316,
@@ -2276,15 +2156,7 @@
      1
     ],
     [
-     "10049",
-     1
-    ],
-    [
      "10052",
-     1
-    ],
-    [
-     "10053",
      1
     ],
     [
@@ -3189,6 +3061,726 @@
     ],
     [
      "10135",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_0": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^0→10^1",
+   "pivot": [
+    17.2341,
+    -3.0388,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_1": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^1→10^2",
+   "pivot": [
+    15.1554,
+    -8.75,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_2": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^2→10^3",
+   "pivot": [
+    11.2488,
+    -13.4058,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_3": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^3→10^4",
+   "pivot": [
+    5.9854,
+    -16.4446,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_4": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^4→10^5",
+   "pivot": [
+    0.0,
+    -17.5,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_5": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^5→10^6",
+   "pivot": [
+    -5.9854,
+    -16.4446,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_6": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^6→10^7",
+   "pivot": [
+    -11.2488,
+    -13.4058,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_7": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^7→10^8",
+   "pivot": [
+    -15.1554,
+    -8.75,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_8": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^8→10^9",
+   "pivot": [
+    -17.2341,
+    -3.0388,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_result_9": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 結果 10^9→10^10",
+   "pivot": [
+    -17.2341,
+    3.0388,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10005",
+     1
+    ]
+   ]
+  },
+  "carry_lever_counter_0": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 回転数 10^0→10^1",
+   "pivot": [
+    -8.75,
+    15.1554,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "100036",
+     1
+    ]
+   ]
+  },
+  "carry_lever_counter_1": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 回転数 10^1→10^2",
+   "pivot": [
+    -3.0388,
+    17.2341,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "100036",
+     1
+    ]
+   ]
+  },
+  "carry_lever_counter_2": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 回転数 10^2→10^3",
+   "pivot": [
+    3.0388,
+    17.2341,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "100036",
+     1
+    ]
+   ]
+  },
+  "carry_lever_counter_3": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 回転数 10^3→10^4",
+   "pivot": [
+    8.75,
+    15.1554,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "100036",
+     1
+    ]
+   ]
+  },
+  "carry_lever_counter_4": {
+   "parent": "carry_mech",
+   "label": "桁上げレバー 回転数 10^4→10^5",
+   "pivot": [
+    13.4058,
+    11.2488,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "100036",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_0": {
+   "parent": "shaft_result_1",
+   "label": "カウント／ロックギア result 10^1",
+   "pivot": [
+    12.6859,
+    -4.6173,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_1": {
+   "parent": "shaft_result_2",
+   "label": "カウント／ロックギア result 10^2",
+   "pivot": [
+    10.3416,
+    -8.6776,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_2": {
+   "parent": "shaft_result_3",
+   "label": "カウント／ロックギア result 10^3",
+   "pivot": [
+    6.75,
+    -11.6913,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_3": {
+   "parent": "shaft_result_4",
+   "label": "カウント／ロックギア result 10^4",
+   "pivot": [
+    2.3443,
+    -13.2949,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_4": {
+   "parent": "shaft_result_5",
+   "label": "カウント／ロックギア result 10^5",
+   "pivot": [
+    -2.3443,
+    -13.2949,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_5": {
+   "parent": "shaft_result_6",
+   "label": "カウント／ロックギア result 10^6",
+   "pivot": [
+    -6.75,
+    -11.6913,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_6": {
+   "parent": "shaft_result_7",
+   "label": "カウント／ロックギア result 10^7",
+   "pivot": [
+    -10.3416,
+    -8.6776,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_7": {
+   "parent": "shaft_result_8",
+   "label": "カウント／ロックギア result 10^8",
+   "pivot": [
+    -12.6859,
+    -4.6173,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_8": {
+   "parent": "shaft_result_9",
+   "label": "カウント／ロックギア result 10^9",
+   "pivot": [
+    -13.5,
+    0.0,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_result_9": {
+   "parent": "shaft_result_10",
+   "label": "カウント／ロックギア result 10^10",
+   "pivot": [
+    -12.6859,
+    4.6173,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_counter_0": {
+   "parent": "shaft_counter_1",
+   "label": "カウント／ロックギア counter 10^1",
+   "pivot": [
+    -4.6173,
+    12.6859,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_counter_1": {
+   "parent": "shaft_counter_2",
+   "label": "カウント／ロックギア counter 10^2",
+   "pivot": [
+    0.0,
+    13.5,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_counter_2": {
+   "parent": "shaft_counter_3",
+   "label": "カウント／ロックギア counter 10^3",
+   "pivot": [
+    4.6173,
+    12.6859,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_counter_3": {
+   "parent": "shaft_counter_4",
+   "label": "カウント／ロックギア counter 10^4",
+   "pivot": [
+    8.6776,
+    10.3416,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
+     1
+    ]
+   ]
+  },
+  "carry_gear_counter_4": {
+   "parent": "shaft_counter_5",
+   "label": "カウント／ロックギア counter 10^5",
+   "pivot": [
+    11.6913,
+    6.75,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10053",
+     1
+    ],
+    [
+     "10049",
      1
     ]
    ]

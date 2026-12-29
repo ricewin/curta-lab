@@ -8,6 +8,20 @@ import {
   valueToDigits,
 } from './curtaMath';
 import type { HighlightPart } from '../types/curta';
+import {
+  CARRY,
+  CLEAR,
+  carryDropAmount,
+  clearPassDistance,
+  carryWindow,
+  clearSweep,
+  dialAngleDeg,
+  digitPhaseWindow,
+  smoothstep,
+  type CarryWindow,
+  type DigitPhaseWindow,
+} from './curtaPhase';
+export { PHASE, digitPhaseWindow, type DigitPhaseWindow } from './curtaPhase';
 // Semantic-rig Curta asset derived from Darren Lee's GrabCAD model
 // (permission granted; see README credit): ~537k tris, 2.0MB GLB
 // (meshopt + quantization, normals included) + JSON manifest describing
@@ -124,8 +138,17 @@ const MM = 2.1 / 53;
 // exploded view stays in frame.
 const EXPLODE_FACTOR = 0.20; // trial4: keep crank knob in frame when exploded
 
+const CARRY_LEVERS = [
+  ...Array.from({ length: RESULT_DIGITS - 1 }, (_, i) => `carry_lever_result_${i}`),
+  ...Array.from({ length: COUNTER_DIGITS - 1 }, (_, i) => `carry_lever_counter_${i}`),
+];
+const CARRY_GEARS = [
+  ...Array.from({ length: RESULT_DIGITS - 1 }, (_, i) => `carry_gear_result_${i}`),
+  ...Array.from({ length: COUNTER_DIGITS - 1 }, (_, i) => `carry_gear_counter_${i}`),
+];
+
 const HIGHLIGHT_NODES: Record<string, string[]> = {
-  drum: ['drum', 'drum_upper', 'carry_mech'],
+  drum: ['drum', 'drum_upper', 'carry_mech', ...CARRY_LEVERS, ...CARRY_GEARS],
   sliders: [
     ...Array.from({ length: SLIDER_COUNT }, (_, i) => `lever_${i}`),
     ...Array.from({ length: SLIDER_COUNT }, (_, i) => `regdrum_${i}`),
@@ -134,13 +157,12 @@ const HIGHLIGHT_NODES: Record<string, string[]> = {
   carriage: ['carriage_core', 'shell_carriage'],
   registers: [
     'carry_mech',
+    ...CARRY_LEVERS,
+    ...CARRY_GEARS,
     'drum_upper',
     'clear_lever',
     ...Array.from({ length: RESULT_DIGITS }, (_, i) => `dial_result_${i}`),
     ...Array.from({ length: COUNTER_DIGITS }, (_, i) => `dial_counter_${i}`),
-    'carry_mech',
-    'drum_upper',
-    'clear_lever',
   ],
   clear: ['clear_lever'],
 };
@@ -657,6 +679,12 @@ export function buildStepCurtaModel(
   const currentSliders = new Array(SLIDER_COUNT).fill(0);
   let targetResultDigits = valueToDigits(0, RESULT_DIGITS);
   let targetCounterDigits = valueToDigits(0, COUNTER_DIGITS);
+  // Unwrapped (cumulative) digit targets: dials/shafts only ever advance
+  // forward, like the real machine (subtraction adds the nines' complement,
+  // clearing sweeps forward to zero). Each new target digit adds the
+  // forward delta (mod 10) to the cumulative value.
+  const targetResultUnwrapped = new Array(RESULT_DIGITS).fill(0);
+  const targetCounterUnwrapped = new Array(COUNTER_DIGITS).fill(0);
   const currentResultDigits = new Array(RESULT_DIGITS).fill(0);
   const currentCounterDigits = new Array(COUNTER_DIGITS).fill(0);
   let targetCarriagePos = 1;
@@ -670,16 +698,66 @@ export function buildStepCurtaModel(
   let activeHighlight: HighlightPart = 'none';
   let highlightTime = 0;
   let crankProgress = 1;
-  let crankDuration = 0.52;
   let crankStartAngle = 0;
   let crankAngle = 0;
+  // One plan per crank turn. Digits are interpolated inside their phase
+  // window as a function of crank angle; rapid presses queue turns so
+  // each turn's digits stay synchronised with its own rotation.
+  interface PlannedDigit extends DigitPhaseWindow {
+    from: number;
+    to: number;
+  }
+  interface PlannedCarry {
+    kind: 'result' | 'counter';
+    /** Column that rolled over; lever/gear sit between it and index+1. */
+    index: number;
+    window: CarryWindow;
+  }
+  interface CrankPlan {
+    duration: number;
+    result: PlannedDigit[];
+    counter: PlannedDigit[];
+    carries: PlannedCarry[];
+  }
+  let activePlan: CrankPlan | null = null;
+  const pendingPlans: CrankPlan[] = [];
+  // Clearing lever: rests on one of the two sector-boundary stops
+  // (15deg / 145deg carriage-local; geometry rests at 145deg).
+  // A clear is a plan like a crank turn: carriage lifted, lever
+  // swept across the target sector only (full turn for both), each
+  // dial driven forward as the lever passes its angular position.
+  interface ClearPlan {
+    seq: number;
+    target: 'result' | 'counter' | 'both';
+    fromAngle: number;
+    arcDeg: number;
+    duration: number;
+    /** Per-digit from/to plus lever travel (deg) where it is driven. */
+    result: { from: number; to: number; pass: number | null }[];
+    counter: { from: number; to: number; pass: number | null }[];
+  }
+  let planSeq = 0;
+  const crankSeqs: number[] = [];
+  let activeClear: ClearPlan | null = null;
+  const pendingClears: ClearPlan[] = [];
   let clearProgress = 1;
-  const clearDuration = 0.42;
+  let clearLeverAngle = CLEAR.geometryRest;
+  let clearLiftAmt = 0;
 
   const setTargets: CurtaModelRig['setTargets'] = (params) => {
     targetSliders = params.sliders.slice(0, SLIDER_COUNT);
-    targetResultDigits = valueToDigits(params.resultValue, RESULT_DIGITS);
-    targetCounterDigits = valueToDigits(params.counterValue, COUNTER_DIGITS);
+    const nextResultDigits = valueToDigits(params.resultValue, RESULT_DIGITS);
+    const nextCounterDigits = valueToDigits(params.counterValue, COUNTER_DIGITS);
+    for (let i = 0; i < RESULT_DIGITS; i++) {
+      targetResultUnwrapped[i] +=
+        (((nextResultDigits[i] - targetResultDigits[i]) % 10) + 10) % 10;
+    }
+    for (let i = 0; i < COUNTER_DIGITS; i++) {
+      targetCounterUnwrapped[i] +=
+        (((nextCounterDigits[i] - targetCounterDigits[i]) % 10) + 10) % 10;
+    }
+    targetResultDigits = nextResultDigits;
+    targetCounterDigits = nextCounterDigits;
     targetCarriagePos = params.carriagePos;
     targetSubtract = params.isSubtractMode;
     targetCutaway = THREE.MathUtils.clamp(params.cutaway, 0, 1);
@@ -688,21 +766,141 @@ export function buildStepCurtaModel(
   };
 
   const triggerCrank: CurtaModelRig['triggerCrank'] = (isSub, carryDigits, durationSec = 0.52) => {
-    crankProgress = 0;
-    crankDuration = durationSec;
-    crankStartAngle = crankAngle;
+    // setTargets for this turn has already run (effect order in
+    // CurtaViewport), so the unwrapped targets include this turn.
+    // Chain from the last queued plan's end so queued turns compose.
+    const last = pendingPlans[pendingPlans.length - 1] ?? activePlan;
+    const lastClear =
+      pendingClears[pendingClears.length - 1] ?? activeClear;
+    const clearIsLater =
+      lastClear !== null &&
+      (last === null ||
+        lastClear.seq > (crankSeqs[crankSeqs.length - 1] ?? -1));
+    const baseResult = clearIsLater
+      ? lastClear!.result.map((d) => d.to)
+      : last
+        ? last.result.map((d) => d.to)
+        : currentResultDigits;
+    const baseCounter = clearIsLater
+      ? lastClear!.counter.map((d) => d.to)
+      : last
+        ? last.counter.map((d) => d.to)
+        : currentCounterDigits;
+    // carryDigits lists columns that rolled over; the digit receiving
+    // the carry is the next column. It counts as carry-only when its
+    // own delta is exactly the +1 from the carry.
+    const carryReceivers = new Set(carryDigits.map((i) => i + 1));
+    const planDigit = (
+      kind: 'result' | 'counter',
+      i: number,
+      from: number,
+      to: number,
+    ): PlannedDigit => ({
+      from,
+      to,
+      ...digitPhaseWindow(kind, i, to - from, {
+        isSubtract: isSub,
+        carryOnly: kind === 'result' && carryReceivers.has(i) && to - from === 1,
+      }),
+    });
+    // Speed up a little when turns are queued so rapid pressing does
+    // not build an ever-growing backlog. ?crankSlow=N stretches the
+    // turn for screenshot verification of phase/carry timing.
+    const backlog = pendingPlans.length + (activePlan ? 1 : 0);
+    const slow = Number(params.get('crankSlow')) || 1;
+    const result = targetResultUnwrapped.map((to, i) =>
+      planDigit('result', i, baseResult[i], to));
+    const counter = targetCounterUnwrapped.map((to, i) =>
+      planDigit('counter', i, baseCounter[i], to));
+    // Carry levers: result columns come from stepCrank (borrow in
+    // subtraction is complement carry, so the lever drops the same
+    // way); counter carries are derived from the unwrapped counter
+    // digits crossing a multiple of ten. Column 10/5 overflow has no
+    // lever. Timing is anchored to the receiving digit's window, so
+    // chained carries (999+1) drop sequentially by column.
+    const carries: PlannedCarry[] = [];
+    for (const i of carryDigits) {
+      if (i < RESULT_DIGITS - 1) {
+        carries.push({ kind: 'result', index: i, window: carryWindow(result[i + 1]) });
+      }
+    }
+    for (let i = 0; i < COUNTER_DIGITS - 1; i++) {
+      if (Math.floor(counter[i].to / 10) > Math.floor(counter[i].from / 10)) {
+        carries.push({ kind: 'counter', index: i, window: carryWindow(counter[i + 1]) });
+      }
+    }
+    const plan: CrankPlan = {
+      duration: Math.max(0.2, durationSec * slow * (backlog >= 2 ? 0.65 : 1)),
+      result,
+      counter,
+      carries,
+    };
+    crankSeqs.push(planSeq++);
+    pendingPlans.push(plan);
   };
 
   const triggerClear: CurtaModelRig['triggerClear'] = (target) => {
-    clearProgress = 0;
+    // setTargets has already zeroed the target register, so the
+    // unwrapped targets are the plan end. Chain from the last queued
+    // crank/clear plan so operations compose in press order; the
+    // sweep itself waits for any active crank turn (interlock).
+    const lastCrank = pendingPlans[pendingPlans.length - 1] ?? activePlan;
+    const lastClear = pendingClears[pendingClears.length - 1] ?? activeClear;
+    const crankIsLater =
+      lastCrank !== null &&
+      (lastClear === null ||
+        (crankSeqs[crankSeqs.length - 1] ?? -1) > lastClear.seq);
+    const baseResult = crankIsLater
+      ? lastCrank!.result.map((d) => d.to)
+      : lastClear
+        ? lastClear.result.map((d) => d.to)
+        : currentResultDigits;
+    const baseCounter = crankIsLater
+      ? lastCrank!.counter.map((d) => d.to)
+      : lastClear
+        ? lastClear.counter.map((d) => d.to)
+        : currentCounterDigits;
+    const fromAngle = lastClear
+      ? lastClear.fromAngle + lastClear.arcDeg
+      : clearLeverAngle;
+    const { arcDeg } = clearSweep(target, fromAngle);
+    const planDigits = (
+      kind: 'result' | 'counter',
+      base: number[],
+      targets: number[],
+      active: boolean,
+    ) =>
+      base.map((from, i) => ({
+        from,
+        to: active ? targets[i] : from,
+        pass: active
+          ? clearPassDistance(fromAngle, arcDeg, dialAngleDeg(kind, i))
+          : null,
+      }));
+    const slow = Number(params.get('clearSlow')) || 1;
+    pendingClears.push({
+      seq: planSeq++,
+      target,
+      fromAngle,
+      arcDeg,
+      duration:
+        Math.max(
+          CLEAR.minDuration,
+          (Math.abs(arcDeg) / 360) * CLEAR.secPerTurn,
+        ) * slow,
+      result: planDigits(
+        'result', baseResult, targetResultUnwrapped,
+        target === 'result' || target === 'both'),
+      counter: planDigits(
+        'counter', baseCounter, targetCounterUnwrapped,
+        target === 'counter' || target === 'both'),
+    });
   };
 
-  // Damp a digit value along the shortest rotational path (mod 10)
-  const dampDigit = (current: number, target: number, lambda: number, dt: number) => {
-    let diff = (((target - current) % 10) + 10) % 10;
-    if (diff > 5) diff -= 10;
-    return current + diff * (1 - Math.exp(-lambda * dt));
-  };
+  // Damp toward the unwrapped target. The target only ever increases, so
+  // the dial/shaft rotation is always forward (never the shortest path back).
+  const dampDigit = (current: number, target: number, lambda: number, dt: number) =>
+    current + (target - current) * (1 - Math.exp(-lambda * dt));
 
   const _black = new THREE.Color(0x000000);
   const _gold = new THREE.Color(0x6e4e18);
@@ -720,15 +918,115 @@ export function buildStepCurtaModel(
       currentSliders[i] = THREE.MathUtils.damp(currentSliders[i], targetSliders[i], 16, safeDt);
       if (Math.abs(currentSliders[i] - targetSliders[i]) > 0.004) moving = true;
     }
-    for (let i = 0; i < RESULT_DIGITS; i++) {
-      const next = dampDigit(currentResultDigits[i], targetResultDigits[i], 10, safeDt);
-      if (Math.abs(next - currentResultDigits[i]) > 0.002) moving = true;
-      currentResultDigits[i] = next;
+    if (!activePlan && !activeClear) {
+      const nextCrankSeq = crankSeqs[0];
+      const nextClear = pendingClears[0];
+      if (
+        nextClear &&
+        (nextCrankSeq === undefined || nextClear.seq < nextCrankSeq)
+      ) {
+        activeClear = pendingClears.shift()!;
+        clearProgress = 0;
+      } else if (pendingPlans.length > 0) {
+        activePlan = pendingPlans.shift()!;
+        crankSeqs.shift();
+        crankProgress = 0;
+        crankStartAngle = crankAngle;
+      }
     }
-    for (let i = 0; i < COUNTER_DIGITS; i++) {
-      const next = dampDigit(currentCounterDigits[i], targetCounterDigits[i], 10, safeDt);
-      if (Math.abs(next - currentCounterDigits[i]) > 0.002) moving = true;
-      currentCounterDigits[i] = next;
+    // Advance the crank first: digit positions are a function of the
+    // crank angle fraction (eased), so they inherit its easing.
+    let crankFraction: number | null = null;
+    if (activePlan) {
+      moving = true;
+      crankProgress = Math.min(1, crankProgress + safeDt / activePlan.duration);
+      crankFraction =
+        crankProgress < 0.5
+          ? 4 * crankProgress ** 3
+          : 1 - Math.pow(-2 * crankProgress + 2, 3) / 2;
+      crankAngle = crankStartAngle - crankFraction * Math.PI * 2; // degPerTurn -360
+    }
+
+    if (activePlan && crankFraction !== null) {
+      const applyPlan = (digits: number[], planned: PlannedDigit[]) => {
+        for (let i = 0; i < planned.length; i++) {
+          const p = planned[i];
+          const t = smoothstep((crankFraction! - p.start) / (p.end - p.start));
+          // from <= to always (forward-only targets): never reverses.
+          digits[i] = p.from + (p.to - p.from) * t;
+        }
+      };
+      applyPlan(currentResultDigits, activePlan.result);
+      applyPlan(currentCounterDigits, activePlan.counter);
+      if (crankProgress >= 1) {
+        // Snap exactly to the plan end; the next queued plan (crank
+        // or clear) starts on the following frame.
+        activePlan.result.forEach((p, i) => (currentResultDigits[i] = p.to));
+        activePlan.counter.forEach((p, i) => (currentCounterDigits[i] = p.to));
+        activePlan = null;
+      }
+    } else if (activeClear) {
+      // Clearing sweep: carriage raised, lever travels its arc and
+      // each dial is driven forward to zero as the lever passes its
+      // angular position. The other register is untouched.
+      moving = true;
+      clearProgress = Math.min(
+        1, clearProgress + safeDt / activeClear.duration);
+      const ease =
+        clearProgress < 0.5
+          ? 4 * clearProgress ** 3
+          : 1 - Math.pow(-2 * clearProgress + 2, 3) / 2;
+      const travel = ease * Math.abs(activeClear.arcDeg);
+      clearLeverAngle =
+        activeClear.fromAngle + Math.sign(activeClear.arcDeg) * travel;
+      clearLiftAmt = Math.min(
+        smoothstep(clearProgress / CLEAR.liftSpan),
+        smoothstep((1 - clearProgress) / CLEAR.liftSpan),
+      );
+      const applyClear = (
+        digits: number[],
+        planned: ClearPlan['result'],
+      ) => {
+        for (let i = 0; i < planned.length; i++) {
+          const d = planned[i];
+          if (d.pass === null) continue;
+          const t = smoothstep(
+            (travel - d.pass) / CLEAR.digitSpanDeg);
+          digits[i] = d.from + (d.to - d.from) * t;
+        }
+      };
+      applyClear(currentResultDigits, activeClear.result);
+      applyClear(currentCounterDigits, activeClear.counter);
+      if (clearProgress >= 1) {
+        activeClear.result.forEach((d, i) => (currentResultDigits[i] = d.to));
+        activeClear.counter.forEach((d, i) => (currentCounterDigits[i] = d.to));
+        clearLeverAngle = activeClear.fromAngle + activeClear.arcDeg;
+        clearLiftAmt = 0;
+        activeClear = null;
+      }
+    } else {
+      // Non-crank changes (learning presets, initial state): smooth
+      // forward damp toward the unwrapped target. Registers with a
+      // queued clear are held so dials wait for the lever.
+      const holdResult = pendingClears.some(
+        (c) => c.target === 'result' || c.target === 'both');
+      const holdCounter = pendingClears.some(
+        (c) => c.target === 'counter' || c.target === 'both');
+      if (!holdResult) {
+        for (let i = 0; i < RESULT_DIGITS; i++) {
+          const next = dampDigit(currentResultDigits[i], targetResultUnwrapped[i], 10, safeDt);
+          if (Math.abs(next - currentResultDigits[i]) > 0.002) moving = true;
+          currentResultDigits[i] = next;
+        }
+      }
+      if (!holdCounter) {
+        for (let i = 0; i < COUNTER_DIGITS; i++) {
+          const next = dampDigit(currentCounterDigits[i], targetCounterUnwrapped[i], 10, safeDt);
+          if (Math.abs(next - currentCounterDigits[i]) > 0.002) moving = true;
+          currentCounterDigits[i] = next;
+        }
+      }
+      if (pendingClears.length > 0 || pendingPlans.length > 0) moving = true;
     }
 
     const liftTarget = targetSubtract ? 1 : 0;
@@ -746,23 +1044,6 @@ export function buildStepCurtaModel(
     currentExploded = THREE.MathUtils.damp(currentExploded, targetExploded, 8, safeDt);
     if (Math.abs(currentExploded - targetExploded) > 0.003) moving = true;
 
-    if (crankProgress < 1) {
-      moving = true;
-      crankProgress = Math.min(1, crankProgress + safeDt / crankDuration);
-      const eased =
-        crankProgress < 0.5
-          ? 4 * crankProgress ** 3
-          : 1 - Math.pow(-2 * crankProgress + 2, 3) / 2;
-      crankAngle = crankStartAngle - eased * Math.PI * 2; // degPerTurn -360
-    }
-    let clearAngle = 0;
-    if (clearProgress < 1) {
-      moving = true;
-      clearProgress = Math.min(1, clearProgress + safeDt / clearDuration);
-      const ease = 1 - Math.pow(1 - clearProgress, 3);
-      clearAngle = -ease * Math.PI * 2; // manifest range [0, -360]
-    }
-
     // Reset every node to pivot + explode offset, then apply motions
     const ef = currentExploded * EXPLODE_FACTOR;
     nodes.forEach((node, name) => {
@@ -776,10 +1057,15 @@ export function buildStepCurtaModel(
     n('crank_lift').obj.position.z += currentLift * 3.0;
     n('crank_rot').obj.rotation.z = crankAngle;
 
-    // Carriage: lift while shifting + 20deg per step
-    n('carriage_lift').obj.position.z += carriageLift * 4.0;
+    // Carriage: lift while shifting or while the clearing lever
+    // sweeps (it only snaps down with the lever on a stop), plus
+    // 20deg per carriage step. Lever angle is carriage-local, so
+    // clearing works the same at any carriage position.
+    n('carriage_lift').obj.position.z += Math.max(
+      carriageLift * 4.0, clearLiftAmt * CLEAR.liftMm);
     n('carriage_rot').obj.rotation.z = currentCarriageStep * 20 * DEG;
-    n('clear_lever').obj.rotation.z = clearAngle;
+    n('clear_lever').obj.rotation.z =
+      (clearLeverAngle - CLEAR.geometryRest) * DEG;
 
     // Sliders: lever + setting gear translate, register drum rotates
     for (let i = 0; i < SLIDER_COUNT; i++) {
@@ -796,7 +1082,9 @@ export function buildStepCurtaModel(
       count: number,
     ) => {
       for (let i = 0; i < count; i++) {
-        n(`shaft_${kind}_${i}`).obj.rotation.z = -36 * DEG * digits[i];
+        // +36: external meshing with the stepped drum reverses direction,
+        // so the shaft turns counter-clockwise (top view) as digits advance.
+        n(`shaft_${kind}_${i}`).obj.rotation.z = 36 * DEG * digits[i];
         const dial = n(`dial_${kind}_${i}`);
         const axis = MANIFEST.nodes[`dial_${kind}_${i}`].motion!.axis;
         _axis.set(axis[0], axis[1], axis[2]).normalize();
@@ -806,6 +1094,22 @@ export function buildStepCurtaModel(
     };
     applyRegister('result', currentResultDigits, RESULT_DIGITS);
     applyRegister('counter', currentCounterDigits, COUNTER_DIGITS);
+
+    // Tens-carry levers + count/lock gears: drop while the receiving
+    // digit is driven, cam-returned late in the turn. Lever nodes are
+    // children of carry_mech (springs/bearing blocks stay static);
+    // gear nodes are children of the receiving shaft, so they rotate
+    // with it. In the lite placeholder these nodes are empty.
+    if (activePlan && crankFraction !== null) {
+      for (const c of activePlan.carries) {
+        const amt = carryDropAmount(c.window, crankFraction);
+        if (amt <= 0) continue;
+        const lever = nodes.get(`carry_lever_${c.kind}_${c.index}`);
+        if (lever) lever.obj.position.z -= CARRY.leverDropMm * amt;
+        const gear = nodes.get(`carry_gear_${c.kind}_${c.index}`);
+        if (gear) gear.obj.position.z -= CARRY.gearDropMm * amt;
+      }
+    }
 
     // Xray: fade shells
     const shellOpacity = THREE.MathUtils.lerp(1, 0.13, currentCutaway);
