@@ -173,7 +173,7 @@ const HIGHLIGHT_NODES: Record<string, string[]> = {
     ...Array.from({ length: SLIDER_COUNT }, (_, i) => `lever_${i}`),
     ...Array.from({ length: SLIDER_COUNT }, (_, i) => `regdrum_${i}`),
   ],
-  crank: ['crank_handle', 'main_shaft'],
+  crank: ['crank_handle', 'main_shaft', 'bottom_rot', 'bottom_pawl', 'bottom_roller'],
   carriage: ['carriage_core', 'shell_carriage'],
   registers: [
     'reverse_lever',
@@ -1436,6 +1436,51 @@ export function buildStepCurtaModel(
     n('crank_lift').obj.position.z += currentLift * 3.0;
     n('crank_rot').obj.rotation.z = crankAngle;
 
+    // Bottom zero-positioning / anti-reverse mechanism (user CAD,
+    // 2026-12-30). Part 10111 is one piece: hub (r5, z6-11), lower
+    // smooth disc (r11.5, z11.3-12.8, groove at 0deg, bottom r~10.6)
+    // and upper serrated disc (r11, z13.3-14.3, ~170 teeth, depth
+    // 0.2mm, wide recess at 144-157deg). Cross pin 10148 through the
+    // hub drives it 1:1 with the crank (groove back at the roller
+    // after exactly one turn), but it must NOT follow the subtract
+    // lift: lifting 3mm would drive the serrated disc into the fixed
+    // plate 10077 (plate z15-18). The main shaft and pin slide in
+    // the hub slot instead, so bottom_rot is a curta child driven
+    // by crankAngle only, with no lift.
+    const bottomRot = nodes.get('bottom_rot');
+    if (bottomRot) bottomRot.obj.rotation.z = crankAngle;
+    // Angular distance from the rest (zero) position, 0..180deg.
+    const turnDeg = ((-crankAngle / DEG) % 360 + 360) % 360;
+    const fromRest = Math.min(turnDeg, 360 - turnDeg);
+    const ramp = (x: number) => {
+      const t = THREE.MathUtils.clamp(x, 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    // Zero-position roller lever (arm 10114, roller 10112, screw
+    // 2037, washer 2074, boss 10125) pivots on the fixed post
+    // 10116/knob 10115 at (13.5, 11.2). At rest the roller (centre
+    // (14.09, 0), r3.5, inner edge x10.59) sits in the groove
+    // (bottom r~10.6); riding the disc edge (r11.5) pushes it out
+    // 0.9mm, i.e. 4.6deg of lever swing (11.18mm radial per radian
+    // about the pivot). It climbs out over the first ~12deg of the
+    // turn and drops back in ("pitatto") over the last ~12deg.
+    const roller = nodes.get('bottom_roller');
+    if (roller) {
+      roller.obj.rotation.z = 4.6 * DEG * ramp((fromRest - 2) / 10);
+    }
+    // Anti-reverse pawl (arm 10113 + boss 10121) pivots on the fixed
+    // post 10059 at (-17.23, 3.04); its tip (-9.58, 5.68, r11.14)
+    // rests in the serrated disc's wide recess (144-157deg) and is
+    // pushed out by the teeth (depth 0.2mm, pitch ~2.12deg) during
+    // the turn: ~1.4deg mean swing plus a small tooth ripple.
+    const pawl = nodes.get('bottom_pawl');
+    if (pawl) {
+      const toothPhase = turnDeg / 2.12;
+      const ripple = toothPhase - Math.floor(toothPhase);
+      pawl.obj.rotation.z =
+        (1.4 + 0.6 * ripple) * DEG * ramp((fromRest - 4) / 9);
+    }
+
     // Reversing lever slides down ~3.5mm into the reverse position
     // (travel estimated; the STEP geometry is the upper position).
     // Only the black block/knob (10066) and reversing plate (10067)
@@ -1469,11 +1514,21 @@ export function buildStepCurtaModel(
     n('clear_lever').obj.rotation.z =
       (clearLeverAngle - CLEAR.geometryRest) * DEG;
 
-    // Sliders: lever + setting gear translate, register drum rotates
+    // Sliders: lever + setting gear translate, register drum rotates.
+    // Travel 2.0mm/digit (was 2.55, user report 2026-12-30: at 8/9
+    // the knob fell below the slot). Measured on the model: knob
+    // (10057 outer part) z38.5-44.9 at digit 0, top just under the
+    // setting drum (z44.8-49.8); slot bottom edge in shell 10002 at
+    // z20.34. Fitting the knob bottom to the slot bottom at digit 9
+    // gives (38.5-20.34)/9 = 2.02mm/digit, matching the stepped
+    // drum's 2.0mm tooth-layer period; the setting gear then stays
+    // on the drum (centre z41.8 at 0, z23.8 at 9, drum z21-47)
+    // instead of dropping below it. No base offset: digit 0 is the
+    // STEP position.
     for (let i = 0; i < SLIDER_COUNT; i++) {
       const d = currentSliders[i];
-      n(`lever_${i}`).obj.position.z += -2.55 * d;
-      n(`setgear_${i}`).obj.position.z += -2.55 * d;
+      n(`lever_${i}`).obj.position.z += -2.0 * d;
+      n(`setgear_${i}`).obj.position.z += -2.0 * d;
       n(`regdrum_${i}`).obj.rotation.z = 36 * DEG * d;
     }
 
