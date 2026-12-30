@@ -608,7 +608,11 @@ function addSlotOccluders(
 // by position in carriage_core local (model mm) coordinates. This
 // works for both the detail model and the lite placeholder, whose
 // carriage_core keeps the same region, and needs no asset regen.
-const DETENT_LIFT_MM = 0.35; // ball/hub overlap measured ~0.32mm
+// Ball/hub overlap measured ~0.32mm; doubled for visibility at app
+// zoom (0.35mm read as 1-2px). Clearance above the spider plate
+// (top z77.75) is ample except the clear-lever screw (bottom
+// z78.18, one angular spot), which the flexed arm may just touch.
+const DETENT_LIFT_MM = 0.7;
 interface DetentDeform {
   attr: THREE.BufferAttribute;
   baseZ: Float32Array;
