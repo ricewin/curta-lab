@@ -143,6 +143,10 @@ export const CLEAR = {
   /** Sweep duration: seconds per 360deg, with a floor. */
   secPerTurn: 0.8,
   minDuration: 0.38,
+  /** Direct drag: net movement (deg) at which a release counts as
+   * an intentional sweep and advances to the next stop in the drag
+   * direction instead of falling back to the start stop. */
+  dragAdvanceThresholdDeg: 4,
 } as const;
 
 export type ClearTargetKind = 'result' | 'counter' | 'both';

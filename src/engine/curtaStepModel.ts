@@ -47,12 +47,14 @@ export interface CurtaModelRig {
   interactables: THREE.Object3D[];
   triggerCrank: (isSubtract: boolean, carryDigits: number[], durationSec?: number) => void;
   triggerClear: (target: 'result' | 'counter' | 'both') => void;
-  /** Direct clearing-lever drag. begin returns false while a crank/
-   * clear plan is queued or running (tap-to-clear still queues). */
+  /** Direct clearing-lever drag. Grabbing during a crank/clear
+   * animation fast-forwards it, so begin only fails with no model
+   * loaded or a drag already in progress. */
   beginClearDrag: () => boolean;
   dragClearBy: (deltaDeg: number) => void;
-  /** Release: snap to the nearest stop, clearing dials passed on the
-   * way; returns the registers' remaining values for App state. */
+  /** Release: advance to the next stop in the drag direction
+   * (nearest stop if barely moved), clearing the sector swept;
+   * returns the registers' remaining values for App state. */
   endClearDrag: () => { resultValue: number; counterValue: number } | null;
   cancelClearDrag: () => void;
   /** Carriage-local angle (deg) of a world point around the axis. */
@@ -1036,9 +1038,15 @@ export function buildStepCurtaModel(
   // Direct lever drag: the user sweeps the lever by hand. Dials the
   // lever passes are driven forward to zero (ratcheted: dragging back
   // over a dial does not un-clear it); a full 360deg sweep passes
-  // every dial and clears both registers. On release the lever snaps
-  // to the nearest sector-boundary stop (the carriage only drops
-  // there), clearing any dials passed during the snap.
+  // every dial and clears both registers. On release the lever does
+  // not fall back to the stop it came from: once the drag is
+  // intentional (a few degrees), it advances in the drag direction
+  // to the next sector-boundary stop (the carriage only drops
+  // there), clearing every dial in that sector. The stops are
+  // 130deg/230deg apart, so this "complete the sweep" advance is
+  // the half-turn-ish motion the user asked for, landed exactly on
+  // a stop. A barely-moved release (< threshold, tap-like jitter
+  // that still counted as moved) snaps to the nearest stop.
   const dragDigits = (
     kind: 'result' | 'counter',
     targets: number[],
@@ -1050,9 +1058,26 @@ export function buildStepCurtaModel(
     });
 
   const beginClearDrag: CurtaModelRig['beginClearDrag'] = () => {
-    if (!nodes || clearDrag || activePlan || activeClear ||
+    if (!nodes || clearDrag) return false;
+    // Grabbing the lever while a crank/clear animation is still
+    // running fast-forwards that animation to its end instead of
+    // refusing the grab (which let OrbitControls steal the gesture
+    // and rotate the camera, so the counter never cleared).
+    if (activePlan || activeClear ||
         pendingPlans.length > 0 || pendingClears.length > 0) {
-      return false;
+      const turns = pendingPlans.length + (activePlan ? 1 : 0);
+      if (turns > 0) crankAngle -= turns * Math.PI * 2;
+      const lastClear =
+        pendingClears[pendingClears.length - 1] ?? activeClear;
+      if (lastClear) {
+        clearLeverAngle = lastClear.fromAngle + lastClear.arcDeg;
+      }
+      activePlan = null;
+      activeClear = null;
+      pendingPlans.length = 0;
+      pendingClears.length = 0;
+      crankSeqs.length = 0;
+      clearLiftAmt = 0;
     }
     // Settle any residual damping so drag starts from exact digits.
     targetResultUnwrapped.forEach((v, i) => (currentResultDigits[i] = v));
@@ -1092,14 +1117,37 @@ export function buildStepCurtaModel(
     if (!clearDrag) return null;
     const drag = clearDrag;
     clearDrag = null;
-    // Nearest stop (15/145deg modulo 360) to the release angle.
+    // Release target: advance to the next stop in the drag
+    // direction (first stop at or beyond the release angle), so a
+    // short sweep still completes its sector instead of falling
+    // back to the start stop with nothing cleared (the first
+    // counter dial sits 15deg from the 145deg stop). Dragging past
+    // a stop continues to the following one, so a near-full turn
+    // completes the full turn and clears both registers.
+    const net = drag.angle - drag.startAngle;
     let snapAngle = drag.angle;
-    let best = Infinity;
-    for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
-      const cand = stop + 360 * Math.round((drag.angle - stop) / 360);
-      if (Math.abs(cand - drag.angle) < best) {
-        best = Math.abs(cand - drag.angle);
-        snapAngle = cand;
+    if (Math.abs(net) >= CLEAR.dragAdvanceThresholdDeg) {
+      const dir = Math.sign(net);
+      let best = Infinity;
+      for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
+        for (let k = -2; k <= 2; k++) {
+          const cand = stop + 360 * k;
+          const ahead = dir * (cand - drag.angle);
+          if (ahead >= -0.5 && ahead < best) {
+            best = ahead;
+            snapAngle = cand;
+          }
+        }
+      }
+    } else {
+      // Barely moved: nearest stop (15/145deg modulo 360).
+      let best = Infinity;
+      for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
+        const cand = stop + 360 * Math.round((drag.angle - stop) / 360);
+        if (Math.abs(cand - drag.angle) < best) {
+          best = Math.abs(cand - drag.angle);
+          snapAngle = cand;
+        }
       }
     }
     const arcDeg = snapAngle - drag.angle;
@@ -1134,7 +1182,7 @@ export function buildStepCurtaModel(
       fromAngle: drag.angle,
       arcDeg,
       duration:
-        Math.max(0.18, (Math.abs(arcDeg) / 360) * CLEAR.secPerTurn) * slow,
+        Math.max(0.3, (Math.abs(arcDeg) / 360) * CLEAR.secPerTurn) * slow,
       result,
       counter,
       liftFrom: 1,
