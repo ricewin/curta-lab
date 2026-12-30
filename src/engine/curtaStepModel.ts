@@ -170,6 +170,7 @@ const HIGHLIGHT_NODES: Record<string, string[]> = {
   carriage: ['carriage_core', 'shell_carriage'],
   registers: [
     'reverse_lever',
+    'reverse_fixed',
     'carry_mech',
     ...CARRY_LEVERS,
     ...CARRY_GEARS,
@@ -1411,6 +1412,10 @@ export function buildStepCurtaModel(
 
     // Reversing lever slides down ~3.5mm into the reverse position
     // (travel estimated; the STEP geometry is the upper position).
+    // Only the black block/knob (10066) and reversing plate (10067)
+    // move; the shaft (10065) and sleeves (10137/10138) are the
+    // separate fixed reverse_fixed node and must not follow, or
+    // they penetrate the base plate.
     n('reverse_lever').obj.position.z -= currentReverse * 3.5;
 
     // Carriage: lift while shifting or while the clearing lever

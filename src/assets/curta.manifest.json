@@ -223,15 +223,33 @@
    "tap": true,
    "parts": [
     [
-     "10065",
-     1
-    ],
-    [
      "10066",
      1
     ],
     [
      "10067",
+     1
+    ]
+   ]
+  },
+  "reverse_fixed": {
+   "parent": "curta",
+   "label": "反転レバー固定軸",
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    0
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "10065",
      1
     ],
     [
@@ -3863,6 +3881,7 @@
   "操作": [
    "clear_lever",
    "reverse_lever",
+   "reverse_fixed",
    "carriage_core"
   ]
  },
