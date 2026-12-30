@@ -954,17 +954,35 @@ export function buildStepCurtaModel(
     // subtraction is complement carry, so the lever drops the same
     // way); counter carries are derived from the unwrapped counter
     // digits crossing a multiple of ten. Column 10/5 overflow has no
-    // lever. Timing is anchored to the receiving digit's window, so
-    // chained carries (999+1) drop sequentially by column.
+    // lever. Timing follows the carry pin (10019/10021): it meets
+    // the lever halfway through the source digit's 9->0 step (see
+    // carryWindow), with chained carries (999+1) still dropping
+    // sequentially by column.
+    const crossFraction = (d: PlannedDigit) => {
+      const delta = d.to - d.from;
+      if (delta <= 0) return 0.5;
+      // Steps from `from` to reach the next multiple of ten; the pin
+      // contacts halfway through that crossing step.
+      const toCross = 10 - (((d.from % 10) + 10) % 10);
+      return Math.min(1, (toCross - 0.5) / delta);
+    };
     const carries: PlannedCarry[] = [];
     for (const i of carryDigits) {
       if (i < RESULT_DIGITS - 1) {
-        carries.push({ kind: 'result', index: i, window: carryWindow(result[i + 1]) });
+        carries.push({
+          kind: 'result',
+          index: i,
+          window: carryWindow(result[i], result[i + 1], crossFraction(result[i])),
+        });
       }
     }
     for (let i = 0; i < COUNTER_DIGITS - 1; i++) {
       if (Math.floor(counter[i].to / 10) > Math.floor(counter[i].from / 10)) {
-        carries.push({ kind: 'counter', index: i, window: carryWindow(counter[i + 1]) });
+        carries.push({
+          kind: 'counter',
+          index: i,
+          window: carryWindow(counter[i], counter[i + 1], crossFraction(counter[i])),
+        });
       }
     }
     const plan: CrankPlan = {

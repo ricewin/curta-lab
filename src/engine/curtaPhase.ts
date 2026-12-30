@@ -62,10 +62,19 @@ export function digitPhaseWindow(
  * pushes the carry lever (10005/100036) down; the lever drops the
  * count/lock gear (10053/10049) on the next shaft into the path of
  * the tens-bell tooth, which advances that digit; a cam returns the
- * lever late in the turn. Modelled relative to the receiving digit's
- * phase window: the lever drops just before that digit starts moving,
- * holds while it is driven, and returns near the end of the turn.
- * Drop depths are visual estimates (gear tooth ~0.6mm thick). */
+ * lever late in the turn. The carry pin is 10019/10021 (user,
+ * 2026-12-30), a radial stub on each dial: measured in dial-local
+ * coords its centre sits tangential -1.6mm / 2.0mm below the dial
+ * axis at rest (digit 0), just beside the lever top (tangential
+ * -2.63..-2.14, top z71.65). Orbiting with the dial it reaches the
+ * lever top about 18deg into the 9->0 step -- halfway through that
+ * digit step -- so the lever starts dropping then and holds until
+ * the cam return. Anchoring the drop to the receiver window instead
+ * (the original model) left the pin long past the lever before it
+ * moved. Chained carries (999+1), where the source digit is itself
+ * carry-driven late in the turn, fall back to dropping just before
+ * the receiver window so the cascade stays in column order. Drop
+ * depths are visual estimates (gear tooth ~0.6mm thick). */
 export const CARRY = {
   /** Lever starts dropping this fraction before the receiver window. */
   dropLead: 0.07,
@@ -87,9 +96,21 @@ export interface CarryWindow {
   returnEnd: number;
 }
 
-/** Lever/gear timing for a carry into the digit with this window. */
-export function carryWindow(receiver: DigitPhaseWindow): CarryWindow {
-  const dropStart = Math.max(0.02, receiver.start - CARRY.dropLead);
+/** Lever/gear timing for a carry from the source digit's window
+ * into the receiver digit's window. crossFraction is where in the
+ * source window the pin meets the lever: the 9->0 crossing step's
+ * midpoint as a fraction of the source digit's total advance. */
+export function carryWindow(
+  source: DigitPhaseWindow,
+  receiver: DigitPhaseWindow,
+  crossFraction = 0.5,
+): CarryWindow {
+  const pinContact =
+    source.start + crossFraction * (source.end - source.start);
+  const dropStart = Math.max(
+    0.02,
+    Math.min(pinContact, receiver.start - CARRY.dropLead),
+  );
   return {
     dropStart,
     dropEnd: dropStart + CARRY.dropSpan,
