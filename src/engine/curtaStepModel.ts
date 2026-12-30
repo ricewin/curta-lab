@@ -55,7 +55,11 @@ export interface CurtaModelRig {
   /** Release: advance to the next stop in the drag direction
    * (nearest stop if barely moved), clearing the sector swept;
    * returns the registers' remaining values for App state. */
-  endClearDrag: () => { resultValue: number; counterValue: number } | null;
+  endClearDrag: () => {
+    resultValue: number;
+    counterValue: number;
+    snapDurationSec: number;
+  } | null;
   cancelClearDrag: () => void;
   /** Carriage-local angle (deg) of a world point around the axis. */
   clearPointerAngle: (worldPoint: THREE.Vector3) => number | null;
@@ -1203,13 +1207,14 @@ export function buildStepCurtaModel(
     const result = planDigits(drag.result, currentResultDigits, targetResultUnwrapped);
     const counter = planDigits(drag.counter, currentCounterDigits, targetCounterUnwrapped);
     const slow = Number(params.get('clearSlow')) || 1;
+    const snapDurationSec =
+      Math.max(0.3, (Math.abs(arcDeg) / 360) * CLEAR.secPerTurn) * slow;
     pendingClears.push({
       seq: planSeq++,
       target: 'both',
       fromAngle: drag.angle,
       arcDeg,
-      duration:
-        Math.max(0.3, (Math.abs(arcDeg) / 360) * CLEAR.secPerTurn) * slow,
+      duration: snapDurationSec,
       result,
       counter,
       liftFrom: 1,
@@ -1232,6 +1237,7 @@ export function buildStepCurtaModel(
     return {
       resultValue: remaining(drag.result, targetResultDigits),
       counterValue: remaining(drag.counter, targetCounterDigits),
+      snapDurationSec,
     };
   };
 

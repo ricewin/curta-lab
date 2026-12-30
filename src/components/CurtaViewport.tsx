@@ -38,7 +38,14 @@ export interface CurtaViewportProps {
   onTapCrank: () => void;
   onTapCarriage: () => void;
   onTapClear: () => void;
-  onClearDragEnd: (values: { resultValue: number; counterValue: number }) => void;
+  /** Safety interlock: lever grab only from a settled mechanism. */
+  clearDragLocked: boolean;
+  onClearDragStart: () => void;
+  onClearDragCancel: () => void;
+  onClearDragEnd: (
+    values: { resultValue: number; counterValue: number },
+    snapDurationMs: number,
+  ) => void;
   onTapReverse: () => void;
   onTapSlider: (index: number) => void;
 }
@@ -55,6 +62,9 @@ export function CurtaViewport({
   onTapCrank,
   onTapCarriage,
   onTapClear,
+  clearDragLocked,
+  onClearDragStart,
+  onClearDragCancel,
   onClearDragEnd,
   onTapReverse,
   onTapSlider,
@@ -67,11 +77,24 @@ export function CurtaViewport({
     onTapCrank,
     onTapCarriage,
     onTapClear,
+    onClearDragStart,
+    onClearDragCancel,
     onClearDragEnd,
     onTapReverse,
     onTapSlider,
   });
-  callbacksRef.current = { onTapCrank, onTapCarriage, onTapClear, onClearDragEnd, onTapReverse, onTapSlider };
+  callbacksRef.current = {
+    onTapCrank,
+    onTapCarriage,
+    onTapClear,
+    onClearDragStart,
+    onClearDragCancel,
+    onClearDragEnd,
+    onTapReverse,
+    onTapSlider,
+  };
+  const clearDragLockedRef = useRef(clearDragLocked);
+  clearDragLockedRef.current = clearDragLocked;
 
   const rigRef = useRef<CurtaModelRig | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
@@ -339,6 +362,10 @@ export function CurtaViewport({
       moved: boolean;
     }
     let clearDragState: ClearDragState | null = null;
+    // Pointer whose lever grab was refused by the interlock: swallow
+    // the whole gesture so it neither drags the lever nor orbits
+    // the camera nor registers as a tap on release.
+    let swallowedPointerId: number | null = null;
     const dragPlane = new THREE.Plane();
     const dragPoint = new THREE.Vector3();
 
@@ -363,7 +390,13 @@ export function CurtaViewport({
         ?.interactType;
       if (!hit || type !== 'clear') return;
       const angle = pointerAngle(e, hit.point.y);
-      if (angle === null || !rig.beginClearDrag()) return;
+      if (angle === null || clearDragLockedRef.current || !rig.beginClearDrag()) {
+        swallowedPointerId = e.pointerId;
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      callbacksRef.current.onClearDragStart();
       clearDragState = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -406,15 +439,27 @@ export function CurtaViewport({
       if (!drag.moved) {
         // Plain tap: animated full sweep clearing both registers.
         rig.cancelClearDrag();
+        callbacksRef.current.onClearDragCancel();
         callbacksRef.current.onTapClear();
       } else {
         const values = rig.endClearDrag();
-        if (values) callbacksRef.current.onClearDragEnd(values);
+        if (values) {
+          callbacksRef.current.onClearDragEnd(
+            values,
+            values.snapDurationSec * 1000,
+          );
+        } else {
+          callbacksRef.current.onClearDragCancel();
+        }
       }
       requestRender();
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (swallowedPointerId === e.pointerId) {
+        swallowedPointerId = null;
+        return;
+      }
       if (clearDragState) {
         finishClearDrag(e);
         return;

@@ -23,6 +23,34 @@ import type {
   ViewStyle,
 } from './types/curta';
 
+// ---- Safety interlocks (real-device behaviour) ----
+// While the crank is turning, the clearing lever is sweeping, the
+// carriage is lifted between steps, or a demo is running, the other
+// controls are locked: on the real machine the subtract lift,
+// carriage, setting sliders and reversing lever cannot be moved
+// mid-turn, the crank cannot start while the carriage is lifted,
+// and the clearing lever only sweeps with the carriage raised on a
+// stop. Crank and clear requests queue in press order (the rig
+// already serialises their plans); everything else is simply
+// disabled until the mechanism settles. No modal, no shake.
+const CRANK_MS = 520;
+const CARRIAGE_MS = 480; // carriage lift/rotate/seat damping settle
+const MAX_CRANK_IN_FLIGHT = 6; // rapid presses queue, but bounded
+const slowFactor = (key: string) =>
+  Number(new URLSearchParams(window.location.search).get(key)) || 1;
+const CRANK_SLOW = slowFactor('crankSlow');
+const CLEAR_SLOW = slowFactor('clearSlow');
+/** Rig sweep duration for a clear target (arc is fixed per target:
+ * result sector 230deg, counter sector 130deg, both a full turn). */
+const clearDurationMs = (target: ClearTarget) =>
+  Math.max(380, ((target === 'both' ? 360 : target === 'result' ? 230 : 130) / 360) * 800) *
+  CLEAR_SLOW;
+
+interface MechanismOp {
+  kind: 'crank' | 'clear';
+  endsAt: number;
+}
+
 export default function App() {
   const [mode, setMode] = useState<AppMode>('calc');
   const [curta, setCurta] = useState<CurtaState>(() => createInitialCurtaState());
@@ -37,8 +65,12 @@ export default function App() {
 
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [isTurning, setIsTurning] = useState(false);
   const [isDemoRunning, setIsDemoRunning] = useState(false);
+  // Interlock state: queued crank/clear operations (press order),
+  // carriage seating deadline, and direct clear-lever drag.
+  const [mechanismOps, setMechanismOps] = useState<MechanismOp[]>([]);
+  const [carriageUntil, setCarriageUntil] = useState(0);
+  const [clearDragging, setClearDragging] = useState(false);
 
   const [activeChallengeId, setActiveChallengeId] = useState(CHALLENGES[0].id);
   const [solvedChallenges, setSolvedChallenges] = useState<string[]>([]);
@@ -49,14 +81,20 @@ export default function App() {
   const audioRef = useRef<CurtaAudio | null>(null);
   const seqRef = useRef(1);
   const demoTimersRef = useRef<number[]>([]);
-  const turningTimerRef = useRef<number | null>(null);
+  const opsRef = useRef<MechanismOp[]>([]);
+  const carriageUntilRef = useRef(0);
+  const clearDraggingRef = useRef(false);
+  const demoRunningRef = useRef(false);
+  const interlockTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const audio = new CurtaAudio();
     audioRef.current = audio;
     return () => {
       demoTimersRef.current.forEach((id) => window.clearTimeout(id));
-      if (turningTimerRef.current !== null) window.clearTimeout(turningTimerRef.current);
+      if (interlockTimerRef.current !== null) {
+        window.clearTimeout(interlockTimerRef.current);
+      }
       audio.dispose();
       audioRef.current = null;
     };
@@ -74,10 +112,93 @@ export default function App() {
     }
   }, [curta.resultValue, activeChallengeId, solvedChallenges]);
 
+  const setDemoRunning = useCallback((running: boolean) => {
+    demoRunningRef.current = running;
+    setIsDemoRunning(running);
+  }, []);
+
   const clearPendingDemos = useCallback(() => {
     demoTimersRef.current.forEach((id) => window.clearTimeout(id));
     demoTimersRef.current = [];
-    setIsDemoRunning(false);
+    setDemoRunning(false);
+  }, [setDemoRunning]);
+
+  // Prune finished operations and re-render at the next deadline so
+  // locked controls re-enable exactly when the mechanism settles.
+  const refreshInterlock = useCallback(() => {
+    const now = Date.now();
+    const live = opsRef.current.filter((op) => op.endsAt > now);
+    if (live.length !== opsRef.current.length) {
+      opsRef.current = live;
+      setMechanismOps(live);
+    }
+    if (carriageUntilRef.current !== 0 && carriageUntilRef.current <= now) {
+      carriageUntilRef.current = 0;
+      setCarriageUntil(0);
+    }
+    if (interlockTimerRef.current !== null) {
+      window.clearTimeout(interlockTimerRef.current);
+      interlockTimerRef.current = null;
+    }
+    const deadlines = [
+      ...opsRef.current.map((op) => op.endsAt),
+      ...(carriageUntilRef.current > now ? [carriageUntilRef.current] : []),
+    ];
+    if (deadlines.length > 0) {
+      interlockTimerRef.current = window.setTimeout(
+        refreshInterlock,
+        Math.max(10, Math.min(...deadlines) - now + 10),
+      );
+    }
+  }, []);
+
+  const registerOp = useCallback(
+    (kind: MechanismOp['kind'], durationMs: number) => {
+      const now = Date.now();
+      const live = opsRef.current.filter((op) => op.endsAt > now);
+      const start = Math.max(now, live[live.length - 1]?.endsAt ?? now);
+      opsRef.current = [...live, { kind, endsAt: start + durationMs }];
+      setMechanismOps(opsRef.current);
+      refreshInterlock();
+    },
+    [refreshInterlock],
+  );
+
+  const markCarriageMoving = useCallback(() => {
+    carriageUntilRef.current = Math.max(
+      carriageUntilRef.current,
+      Date.now() + CARRIAGE_MS,
+    );
+    setCarriageUntil(carriageUntilRef.current);
+    refreshInterlock();
+  }, [refreshInterlock]);
+
+  // Fresh interlock checks for handlers (refs, never stale closures).
+  const lockState = useCallback(() => {
+    const now = Date.now();
+    const live = opsRef.current.filter((op) => op.endsAt > now);
+    const carriageMoving = carriageUntilRef.current > now;
+    const crankInFlight = live.filter((op) => op.kind === 'crank').length;
+    const hasClear = live.some((op) => op.kind === 'clear');
+    const demo = demoRunningRef.current;
+    const dragging = clearDraggingRef.current;
+    return {
+      /** Sliders / subtract / reverse: locked by anything moving. */
+      controls: demo || dragging || carriageMoving || live.length > 0,
+      /** Crank queues behind crank/clear; blocked only by carriage
+       * lift, clear drag, demo, or a full queue. */
+      crank:
+        demo || dragging || carriageMoving || crankInFlight >= MAX_CRANK_IN_FLIGHT,
+      /** Clear queues behind a crank turn; blocked by carriage lift,
+       * clear drag, demo, or another clear already in flight. */
+      clear: demo || dragging || carriageMoving || hasClear,
+      /** Carriage may keep stepping while lifted, but not during a
+       * crank turn, clear sweep/drag, or demo. */
+      carriage: demo || dragging || live.length > 0,
+      /** Direct lever grab: only from a fully settled mechanism. */
+      clearDrag: demo || carriageMoving || live.length > 0,
+      crankInFlight,
+    };
   }, []);
 
   const triggerCamera = useCallback((preset: CameraPreset) => {
@@ -104,7 +225,9 @@ export default function App() {
     }
   }, []);
 
-  const handleChangeSlider = useCallback((index: number, value: number) => {
+  // Internal operations (demo sequencer bypasses the user
+  // interlock; user handlers below check lockState first).
+  const changeSliderInternal = useCallback((index: number, value: number) => {
     const clamped = Math.max(0, Math.min(9, Math.round(value)));
     audioRef.current?.playSliderClick(clamped);
     setCurta((prev) => {
@@ -114,16 +237,32 @@ export default function App() {
     });
   }, []);
 
+  const handleChangeSlider = useCallback(
+    (index: number, value: number) => {
+      if (lockState().controls) return;
+      changeSliderInternal(index, value);
+    },
+    [changeSliderInternal, lockState],
+  );
+
   const handleClearSliders = useCallback(() => {
+    if (lockState().controls) return;
     audioRef.current?.playClearSweep();
     setCurta((prev) => ({
       ...prev,
       sliders: [0, 0, 0, 0, 0, 0, 0, 0],
     }));
-  }, []);
+  }, [lockState]);
 
-  const handleTurnCrank = useCallback(() => {
-    const durationMs = 520;
+  const turnCrankInternal = useCallback(() => {
+    const durationMs = CRANK_MS;
+    // Mirror the rig's queued-turn speedup so the interlock lifts
+    // when the last queued turn actually settles.
+    const backlog = lockState().crankInFlight;
+    registerOp(
+      'crank',
+      Math.max(200, durationMs * CRANK_SLOW * (backlog >= 2 ? 0.65 : 1)),
+    );
     setCurta((prev) => {
       const { next, carryDigits } = stepCrank(prev);
       audioRef.current?.playCrankTurn(prev.isSubtractMode, carryDigits.length, durationMs);
@@ -136,65 +275,104 @@ export default function App() {
       });
       return next;
     });
-    setIsTurning(true);
-    if (turningTimerRef.current !== null) window.clearTimeout(turningTimerRef.current);
-    turningTimerRef.current = window.setTimeout(() => setIsTurning(false), durationMs);
-  }, []);
+  }, [lockState, registerOp]);
+
+  const handleTurnCrank = useCallback(() => {
+    if (lockState().crank) return;
+    turnCrankInternal();
+  }, [lockState, turnCrankInternal]);
 
   const handleToggleSubtract = useCallback(() => {
+    if (lockState().controls) return;
     setCurta((prev) => {
       const nextSub = !prev.isSubtractMode;
       audioRef.current?.playCrankLift(nextSub);
       return { ...prev, isSubtractMode: nextSub };
     });
-  }, []);
+  }, [lockState]);
 
   const handleToggleReverse = useCallback(() => {
+    if (lockState().controls) return;
     setCurta((prev) => {
       audioRef.current?.playCarriageShift();
       return { ...prev, counterReversed: !prev.counterReversed };
     });
+  }, [lockState]);
+
+  const handleShiftCarriage = useCallback(
+    (delta: number) => {
+      if (lockState().carriage) return;
+      setCurta((prev) => {
+        const nextPos = Math.max(1, Math.min(MAX_CARRIAGE, prev.carriagePos + delta));
+        if (nextPos === prev.carriagePos) return prev;
+        audioRef.current?.playCarriageShift();
+        markCarriageMoving();
+        return { ...prev, carriagePos: nextPos };
+      });
+    },
+    [lockState, markCarriageMoving],
+  );
+
+  const clearInternal = useCallback(
+    (target: ClearTarget) => {
+      audioRef.current?.playClearSweep();
+      registerOp('clear', clearDurationMs(target));
+      seqRef.current += 1;
+      setClearEvent({ seq: seqRef.current, target });
+      setCurta((prev) => ({
+        ...prev,
+        resultValue: target === 'result' || target === 'both' ? 0 : prev.resultValue,
+        counterValue: target === 'counter' || target === 'both' ? 0 : prev.counterValue,
+        history:
+          target === 'both'
+            ? [
+                {
+                  id: Date.now(),
+                  type: 'clear' as const,
+                  operand: 0,
+                  multiplier: 1,
+                  resultAfter: 0,
+                  hadCarry: false,
+                },
+                ...prev.history,
+              ].slice(0, 12)
+            : prev.history,
+      }));
+    },
+    [registerOp],
+  );
+
+  const handleClear = useCallback(
+    (target: ClearTarget) => {
+      if (lockState().clear) return;
+      clearInternal(target);
+    },
+    [clearInternal, lockState],
+  );
+
+  const handleClearDragStart = useCallback(() => {
+    clearDraggingRef.current = true;
+    setClearDragging(true);
   }, []);
 
-  const handleShiftCarriage = useCallback((delta: number) => {
-    setCurta((prev) => {
-      const nextPos = Math.max(1, Math.min(MAX_CARRIAGE, prev.carriagePos + delta));
-      if (nextPos === prev.carriagePos) return prev;
-      audioRef.current?.playCarriageShift();
-      return { ...prev, carriagePos: nextPos };
-    });
-  }, []);
-
-  const handleClear = useCallback((target: ClearTarget) => {
-    audioRef.current?.playClearSweep();
-    seqRef.current += 1;
-    setClearEvent({ seq: seqRef.current, target });
-    setCurta((prev) => ({
-      ...prev,
-      resultValue: target === 'result' || target === 'both' ? 0 : prev.resultValue,
-      counterValue: target === 'counter' || target === 'both' ? 0 : prev.counterValue,
-      history:
-        target === 'both'
-          ? [
-              {
-                id: Date.now(),
-                type: 'clear' as const,
-                operand: 0,
-                multiplier: 1,
-                resultAfter: 0,
-                hadCarry: false,
-              },
-              ...prev.history,
-            ].slice(0, 12)
-          : prev.history,
-    }));
+  const handleClearDragCancel = useCallback(() => {
+    clearDraggingRef.current = false;
+    setClearDragging(false);
   }, []);
 
   // Lever dragged by hand: rig already swept it and reports the
-  // registers' remaining values (full turn = both zero).
+  // registers' remaining values (full turn = both zero). The
+  // release snap to the next stop is a clear operation, so other
+  // controls stay locked until the carriage drops back down.
   const handleClearDragEnd = useCallback(
-    (values: { resultValue: number; counterValue: number }) => {
+    (
+      values: { resultValue: number; counterValue: number },
+      snapDurationMs: number,
+    ) => {
+      clearDraggingRef.current = false;
+      setClearDragging(false);
       audioRef.current?.playClearSweep();
+      registerOp('clear', snapDurationMs);
       setCurta((prev) => ({
         ...prev,
         resultValue: values.resultValue,
@@ -216,27 +394,33 @@ export default function App() {
             : prev.history,
       }));
     },
-    [],
+    [registerOp],
   );
 
-  // Direct 3D part tap handlers
+  // Direct 3D part tap handlers (same interlock as the dock)
   const handleTapCarriage = useCallback(() => {
+    if (lockState().carriage) return;
     setCurta((prev) => {
       const nextPos = prev.carriagePos >= MAX_CARRIAGE ? 1 : prev.carriagePos + 1;
       audioRef.current?.playCarriageShift();
+      markCarriageMoving();
       return { ...prev, carriagePos: nextPos };
     });
-  }, []);
+  }, [lockState, markCarriageMoving]);
 
-  const handleTapSlider = useCallback((index: number) => {
-    setCurta((prev) => {
-      const nextVal = ((prev.sliders[index] ?? 0) + 1) % 10;
-      audioRef.current?.playSliderClick(nextVal);
-      const nextSliders = [...prev.sliders];
-      nextSliders[index] = nextVal;
-      return { ...prev, sliders: nextSliders };
-    });
-  }, []);
+  const handleTapSlider = useCallback(
+    (index: number) => {
+      if (lockState().controls) return;
+      setCurta((prev) => {
+        const nextVal = ((prev.sliders[index] ?? 0) + 1) % 10;
+        audioRef.current?.playSliderClick(nextVal);
+        const nextSliders = [...prev.sliders];
+        nextSliders[index] = nextVal;
+        return { ...prev, sliders: nextSliders };
+      });
+    },
+    [lockState],
+  );
 
   const handleModeChange = useCallback(
     (nextMode: AppMode) => {
@@ -275,8 +459,9 @@ export default function App() {
   // Interactive choreographed 3D demonstrations in Learning Mode
   const handleRunDemo = useCallback(
     (demoKind: LessonItem['demoKind']) => {
+      if (lockState().controls) return;
       clearPendingDemos();
-      setIsDemoRunning(true);
+      setDemoRunning(true);
 
       const schedule = (ms: number, fn: () => void) => {
         const id = window.setTimeout(fn, ms);
@@ -285,7 +470,7 @@ export default function App() {
 
       if (demoKind === 'add-step') {
         handleFocusScene({ cameraPreset: 'drum', cutaway: 0.95, exploded: 0.15, highlight: 'drum' });
-        handleClear('both');
+        clearInternal('both');
         schedule(350, () => {
           audioRef.current?.playSliderClick(3);
           setCurta((p) => ({
@@ -296,9 +481,9 @@ export default function App() {
             sliders: valueToSliders(123),
           }));
         });
-        schedule(950, () => handleTurnCrank());
-        schedule(1700, () => handleTurnCrank());
-        schedule(2400, () => setIsDemoRunning(false));
+        schedule(950, () => turnCrankInternal());
+        schedule(1700, () => turnCrankInternal());
+        schedule(2400, () => setDemoRunning(false));
       } else if (demoKind === 'sub-complement') {
         handleFocusScene({
           cameraPreset: 'crank',
@@ -316,11 +501,11 @@ export default function App() {
           audioRef.current?.playCrankLift(true);
           setCurta((p) => ({ ...p, isSubtractMode: true }));
         });
-        schedule(1150, () => handleTurnCrank());
+        schedule(1150, () => turnCrankInternal());
         schedule(1900, () => {
           audioRef.current?.playCrankLift(false);
           setCurta((p) => ({ ...p, isSubtractMode: false }));
-          setIsDemoRunning(false);
+          setDemoRunning(false);
         });
       } else if (demoKind === 'mul-shift') {
         // 125 x 24 = 3000 (2 turns at x10, 4 turns at x1)
@@ -335,17 +520,17 @@ export default function App() {
           sliders: valueToSliders(125),
           carriagePos: 2,
         });
-        schedule(450, () => handleTurnCrank());
-        schedule(1150, () => handleTurnCrank());
+        schedule(450, () => turnCrankInternal());
+        schedule(1150, () => turnCrankInternal());
         schedule(1900, () => {
           audioRef.current?.playCarriageShift();
           setCurta((p) => ({ ...p, carriagePos: 1 }));
         });
-        schedule(2450, () => handleTurnCrank());
-        schedule(3120, () => handleTurnCrank());
-        schedule(3790, () => handleTurnCrank());
-        schedule(4460, () => handleTurnCrank());
-        schedule(5200, () => setIsDemoRunning(false));
+        schedule(2450, () => turnCrankInternal());
+        schedule(3120, () => turnCrankInternal());
+        schedule(3790, () => turnCrankInternal());
+        schedule(4460, () => turnCrankInternal());
+        schedule(5200, () => setDemoRunning(false));
       } else if (demoKind === 'reverse-div') {
         // Subtractive division 42 / 7: reversing lever down, crank
         // lifted; each subtract turn counts the quotient up.
@@ -368,12 +553,12 @@ export default function App() {
         // Six subtract turns: 42 -> 0, counter 0 -> 6 (the quotient),
         // matching the lesson text.
         for (let i = 0; i < 6; i++) {
-          schedule(1150 + i * 750, () => handleTurnCrank());
+          schedule(1150 + i * 750, () => turnCrankInternal());
         }
         schedule(1150 + 6 * 750, () => {
           audioRef.current?.playCrankLift(false);
           setCurta((p) => ({ ...p, isSubtractMode: false }));
-          setIsDemoRunning(false);
+          setDemoRunning(false);
         });
       } else if (demoKind === 'carry-clear') {
         // 999 + 1 = 1000 ripple carry, then clearing lever sweep
@@ -389,12 +574,12 @@ export default function App() {
           counterValue: 1,
           sliders: valueToSliders(1),
         });
-        schedule(500, () => handleTurnCrank());
-        schedule(1650, () => handleClear('both'));
-        schedule(2300, () => setIsDemoRunning(false));
+        schedule(500, () => turnCrankInternal());
+        schedule(1650, () => clearInternal('both'));
+        schedule(2300, () => setDemoRunning(false));
       }
     },
-    [clearPendingDemos, handleClear, handleFocusScene, handleTurnCrank],
+    [clearInternal, clearPendingDemos, handleFocusScene, lockState, setDemoRunning, turnCrankInternal],
   );
 
   // Keyboard shortcuts for desktop users (Space / Enter turns crank, H hides dock)
@@ -414,6 +599,26 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleTurnCrank, handleToggleMute]);
 
+  // Derived interlock for rendering (handlers re-check via refs).
+  const renderNow = Date.now();
+  const liveOps = mechanismOps.filter((op) => op.endsAt > renderNow);
+  const crankInFlight = liveOps.filter((op) => op.kind === 'crank').length;
+  const carriageMoving = carriageUntil > renderNow;
+  const controlsLocked =
+    isDemoRunning || clearDragging || carriageMoving || liveOps.length > 0;
+  const crankLocked =
+    isDemoRunning ||
+    clearDragging ||
+    carriageMoving ||
+    crankInFlight >= MAX_CRANK_IN_FLIGHT;
+  const clearLocked =
+    isDemoRunning ||
+    clearDragging ||
+    carriageMoving ||
+    liveOps.some((op) => op.kind === 'clear');
+  const carriageLocked = isDemoRunning || clearDragging || liveOps.length > 0;
+  const clearDragLocked = isDemoRunning || carriageMoving || liveOps.length > 0;
+
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-[#16171a] text-[#edeae3]">
       {/* Full-viewport 3D Curta Type I scene */}
@@ -430,6 +635,9 @@ export default function App() {
         onTapCarriage={handleTapCarriage}
         onTapClear={() => handleClear('both')}
         onTapReverse={handleToggleReverse}
+        clearDragLocked={clearDragLocked}
+        onClearDragStart={handleClearDragStart}
+        onClearDragCancel={handleClearDragCancel}
         onClearDragEnd={handleClearDragEnd}
         onTapSlider={handleTapSlider}
       />
@@ -476,7 +684,12 @@ export default function App() {
           carriagePos={curta.carriagePos}
           isSubtractMode={curta.isSubtractMode}
           counterReversed={curta.counterReversed}
-          isTurning={isTurning}
+          isTurning={crankInFlight > 0}
+          controlsLocked={controlsLocked}
+          crankLocked={crankLocked}
+          clearLocked={clearLocked}
+          carriageLocked={carriageLocked}
+          crankQueueCount={crankInFlight}
           viewStyle={viewStyle}
           cutaway={cutaway}
           exploded={exploded}
@@ -509,6 +722,8 @@ export default function App() {
           onTurnCrank={handleTurnCrank}
           onToggleSubtract={handleToggleSubtract}
           isSubtractMode={curta.isSubtractMode}
+          controlsLocked={controlsLocked}
+          crankLocked={crankLocked}
         />
       )}
     </main>

@@ -33,6 +33,9 @@ interface LearningSheetProps {
   onTurnCrank: () => void;
   onToggleSubtract: () => void;
   isSubtractMode: boolean;
+  /** Safety interlock (mechanism moving / demo running). */
+  controlsLocked: boolean;
+  crankLocked: boolean;
 }
 
 export function LearningSheet({
@@ -49,6 +52,8 @@ export function LearningSheet({
   onTurnCrank,
   onToggleSubtract,
   isSubtractMode,
+  controlsLocked,
+  crankLocked,
 }: LearningSheetProps) {
   const [tab, setTab] = useState<LearnTab>('mechanism');
   const [historyIdx, setHistoryIdx] = useState(0);
@@ -273,7 +278,7 @@ export function LearningSheet({
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <button
                       type="button"
-                      disabled={isDemoRunning}
+                      disabled={isDemoRunning || controlsLocked}
                       onClick={() => onRunDemo(currentLesson.demoKind)}
                       className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#d4a24c] px-4 text-xs font-bold text-[#141518] transition-colors hover:bg-[#e0af5a] disabled:opacity-50"
                     >
@@ -285,8 +290,9 @@ export function LearningSheet({
 
                     <button
                       type="button"
+                      disabled={controlsLocked}
                       onClick={onToggleSubtract}
-                      className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
+                      className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors disabled:opacity-55 ${
                         isSubtractMode
                           ? 'border-[#d65b4f] bg-[#6e241e] text-[#fcebe9]'
                           : 'border-white/12 bg-[#23262d] text-[#edeae3]'
@@ -299,8 +305,9 @@ export function LearningSheet({
 
                     <button
                       type="button"
+                      disabled={crankLocked}
                       onClick={onTurnCrank}
-                      className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/12 bg-[#23262d] px-3 text-xs font-medium text-[#edeae3] hover:border-[#d4a24c]/50"
+                      className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/12 bg-[#23262d] px-3 text-xs font-medium text-[#edeae3] hover:border-[#d4a24c]/50 disabled:opacity-55"
                     >
                       <RotateCw className="h-3.5 w-3.5" />
                       <span className="whitespace-nowrap">1回まわす</span>
