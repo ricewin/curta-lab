@@ -595,6 +595,78 @@ function addSlotOccluders(
   }
 }
 
+// Numeral-dial detent (video "How the CURTA Works", positioning
+// chapter ~10:52; CurtaWiki parts list): the 17 Ø2 balls under the
+// spider spring 10004 give the positive numeral-dial positioning.
+// Each ball (centre r14.52, z76.58, one per dial) is pressed down
+// by a spider-spring arm (plate z77.19-77.75, centre disc r8, arms
+// to r15 at the dial angles) into the dial's 10-lobe detent cam;
+// as the dial turns between digits the cam lifts the ball and the
+// arm flexes up, then both click back down at the next digit.
+// Balls and spider spring are merged into carriage_core, so the
+// motion is a vertex deformation of just those vertices, identified
+// by position in carriage_core local (model mm) coordinates. This
+// works for both the detail model and the lite placeholder, whose
+// carriage_core keeps the same region, and needs no asset regen.
+const DETENT_LIFT_MM = 0.35; // ball/hub overlap measured ~0.32mm
+interface DetentDeform {
+  attr: THREE.BufferAttribute;
+  baseZ: Float32Array;
+  entries: { index: number; dial: number; weight: number }[];
+}
+const DETENT_DIAL_ANGLES = [
+  ...Array.from({ length: RESULT_DIGITS }, (_, i) => -20 * i),
+  ...Array.from({ length: COUNTER_DIGITS }, (_, i) => 130 - 20 * i),
+];
+function collectDetentDeforms(nodes: Map<string, RigNode>): DetentDeform[] {
+  const core = nodes.get('carriage_core');
+  if (!core) return [];
+  const ballCentres = DETENT_DIAL_ANGLES.map((deg) => {
+    const t = deg * Math.PI / 180;
+    return [14.52 * Math.cos(t), 14.52 * Math.sin(t), 76.58] as const;
+  });
+  const deforms: DetentDeform[] = [];
+  for (const mesh of core.meshes) {
+    const attr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const entries: DetentDeform['entries'] = [];
+    const baseZ = new Float32Array(attr.count);
+    for (let i = 0; i < attr.count; i++) {
+      const x = attr.getX(i); const y = attr.getY(i); const z = attr.getZ(i);
+      baseZ[i] = z;
+      // Ball vertices: within the Ø2 sphere of a ball centre.
+      let dial = -1; let weight = 0;
+      for (let d = 0; d < ballCentres.length; d++) {
+        const [bx, by, bz] = ballCentres[d];
+        const dist = Math.hypot(x - bx, y - by, z - bz);
+        if (dist < 1.02) { dial = d; weight = 1; break; }
+      }
+      if (dial < 0 && z > 77.05 && z < 77.9) {
+        // Spider-spring arm vertices: plate band, outside centre disc.
+        const r = Math.hypot(x, y);
+        if (r > 7.8 && r < 15.2) {
+          const ang = Math.atan2(y, x) * 180 / Math.PI;
+          let best = 1e9;
+          for (let d = 0; d < DETENT_DIAL_ANGLES.length; d++) {
+            let diff = Math.abs(ang - DETENT_DIAL_ANGLES[d]) % 360;
+            if (diff > 180) diff = 360 - diff;
+            if (diff < best) { best = diff; dial = d; }
+          }
+          if (best < 9) {
+            const radial = Math.pow((r - 8) / 7, 1.2);
+            const angular = Math.cos(best / 10 * Math.PI / 2);
+            weight = radial * angular * angular;
+          } else {
+            dial = -1;
+          }
+        }
+      }
+      if (dial >= 0 && weight > 0.01) entries.push({ index: i, dial, weight });
+    }
+    if (entries.length > 0) deforms.push({ attr, baseZ, entries });
+  }
+  return deforms;
+}
+
 export function buildStepCurtaModel(
   onReady?: () => void,
 ): CurtaModelRig {
@@ -609,6 +681,7 @@ export function buildStepCurtaModel(
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
   let liteResourceCount: { geometries: number; materials: number; textures: number } | null = null;
+  let detentDeforms: DetentDeform[] = [];
 
   const setup = (
     scene: THREE.Group,
@@ -728,6 +801,7 @@ export function buildStepCurtaModel(
       // shell, which has no slot walls, still needs the occluders.
       if (smoothLite) addSlotOccluders(result, geometries, materials);
       addPrintedMarkings(result, geometries, materials, textures, smoothLite);
+      detentDeforms = collectDetentDeforms(result);
       root.add(model);
       interactables.length = 0;
       interactables.push(...semanticInteractables);
@@ -1557,6 +1631,25 @@ export function buildStepCurtaModel(
     };
     applyRegister('result', currentResultDigits, RESULT_DIGITS);
     applyRegister('counter', currentCounterDigits, COUNTER_DIGITS);
+
+    // Detent balls + spider spring: lift peaks halfway between
+    // digits (ball riding the cam lobe, arm flexed) and clicks back
+    // to zero at each digit. Driven by the same unwrapped digit
+    // values as the dials, so crank, carry, clear sweep/drag and
+    // learning presets all move the balls in sync.
+    if (detentDeforms.length > 0) {
+      const lifts = [...currentResultDigits, ...currentCounterDigits].map((d) => {
+        const frac = d - Math.floor(d);
+        const s = Math.sin(Math.PI * frac);
+        return DETENT_LIFT_MM * s * s;
+      });
+      for (const deform of detentDeforms) {
+        for (const e of deform.entries) {
+          deform.attr.setZ(e.index, deform.baseZ[e.index] + lifts[e.dial] * e.weight);
+        }
+        deform.attr.needsUpdate = true;
+      }
+    }
 
     // Tens-carry levers + count/lock gears: drop while the receiving
     // digit is driven, cam-returned late in the turn. Lever nodes are
