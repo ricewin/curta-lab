@@ -159,6 +159,13 @@ const CARRY_GEARS = [
   ...Array.from({ length: RESULT_DIGITS - 1 }, (_, i) => `carry_gear_result_${i}`),
   ...Array.from({ length: COUNTER_DIGITS - 1 }, (_, i) => `carry_gear_counter_${i}`),
 ];
+// Lower count-gear-I assemblies on the counter shafts, pushed down
+// by the reversing plate (see the reverse-lever motion below).
+const REVERSE_GEARS = Array.from(
+  { length: COUNTER_DIGITS }, (_, i) => `reverse_gear_counter_${i}`);
+// Reversing-lever travel (mm); the plate and the count gears it
+// contacts move by the same amount.
+const REVERSE_DROP_MM = 3.5;
 
 const HIGHLIGHT_NODES: Record<string, string[]> = {
   drum: ['drum', 'drum_upper', 'carry_mech', ...CARRY_LEVERS, ...CARRY_GEARS],
@@ -171,6 +178,7 @@ const HIGHLIGHT_NODES: Record<string, string[]> = {
   registers: [
     'reverse_lever',
     'reverse_fixed',
+    ...REVERSE_GEARS,
     'carry_mech',
     ...CARRY_LEVERS,
     ...CARRY_GEARS,
@@ -1434,7 +1442,22 @@ export function buildStepCurtaModel(
     // move; the shaft (10065) and sleeves (10137/10138) are the
     // separate fixed reverse_fixed node and must not follow, or
     // they penetrate the base plate.
-    n('reverse_lever').obj.position.z -= currentReverse * 3.5;
+    // The plate (z48.4-49.9, spanning the counter sector) contacts
+    // the lower count-gear-I assemblies on all six counter shafts
+    // (10038 ring z48.9-49.4, centred in the plate thickness), so
+    // they lower by the same travel: counter 10^1-10^5 carry
+    // 10140/10141/10038, counter 10^0 carries
+    // 10020/10041/10038x3/10042x2. The upper count-gear-II/lock
+    // assemblies (carry_gear_*, 10053/10049) do not follow; their
+    // only drop is the 0.9mm tens-carry drop below, on different
+    // parts, so the two never stack. Gear nodes are children of
+    // the counter shafts, so they keep rotating with them; in the
+    // lite placeholder they are empty.
+    n('reverse_lever').obj.position.z -= currentReverse * REVERSE_DROP_MM;
+    for (const name of REVERSE_GEARS) {
+      const gear = nodes.get(name);
+      if (gear) gear.obj.position.z -= currentReverse * REVERSE_DROP_MM;
+    }
 
     // Carriage: lift while shifting or while the clearing lever
     // sweeps (it only snaps down with the lever on a stop), plus
