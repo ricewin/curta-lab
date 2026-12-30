@@ -608,11 +608,17 @@ function addSlotOccluders(
 // by position in carriage_core local (model mm) coordinates. This
 // works for both the detail model and the lite placeholder, whose
 // carriage_core keeps the same region, and needs no asset regen.
-// Ball/hub overlap measured ~0.32mm; doubled for visibility at app
-// zoom (0.35mm read as 1-2px). Clearance above the spider plate
-// (top z77.75) is ample except the clear-lever screw (bottom
-// z78.18, one angular spot), which the flexed arm may just touch.
-const DETENT_LIFT_MM = 0.7;
+// Actual lift derived from the rev2b geometry (2026-12-30): the
+// dial hub cam (10043) is a 10-lobe star, lobe-tip radius 2.406mm
+// from the dial axis, notch root ~1.3mm, notch centred at the top
+// at rest. The Ø2 ball centre rests 3.08mm from the dial axis
+// (z76.58 vs axis z73.5); half a digit later a lobe tip passes
+// under the ball, so the centre must rise to 2.406 + 1.0 (ball
+// radius) = 3.406mm -- a lift of ~0.32mm. No exaggeration: at app
+// zoom this is barely visible, as on the real machine.
+// ?detentLift=N overrides for visual verification (like ?crankSlow=N).
+const DETENT_LIFT_MM =
+  Number(new URLSearchParams(window.location.search).get('detentLift')) || 0.32;
 interface DetentDeform {
   attr: THREE.BufferAttribute;
   baseZ: Float32Array;

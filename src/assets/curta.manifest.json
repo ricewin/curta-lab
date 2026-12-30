@@ -682,6 +682,28 @@
     ]
    ]
   },
+  "carriage_screw": {
+   "parent": "carriage_rot",
+   "label": "キャリッジ固定ネジ",
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "motion": null,
+   "explode": [
+    0,
+    0,
+    45
+   ],
+   "tap": false,
+   "parts": [
+    [
+     "2118",
+     1
+    ]
+   ]
+  },
   "clear_lever": {
    "parent": "carriage_rot",
    "label": "クリアレバー",
@@ -731,10 +753,6 @@
     ],
     [
      "10143",
-     1
-    ],
-    [
-     "2118",
      1
     ]
    ]
@@ -4149,6 +4167,7 @@
   ],
   "操作": [
    "clear_lever",
+   "carriage_screw",
    "reverse_lever",
    "reverse_fixed",
    "carriage_core"
