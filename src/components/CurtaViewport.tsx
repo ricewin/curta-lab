@@ -16,14 +16,37 @@ interface CameraSpec {
   target: [number, number, number];
 }
 
+// Lesson presets share a similar subject distance (~5.3-6.1 units)
+// so switching lessons does not jump in scale; targets sit a little
+// above each subject so the crank knob clears the header bar and
+// the dials stay above the bottom sheet.
 const CAMERA_PRESETS: Record<CameraPreset, CameraSpec> = {
   hero: { pos: [3.6, 4.1, 6.2], target: [0, 2.0, 0] },
   top: { pos: [0.4, 7.6, 2.6], target: [0, 2.9, 0] },
-  drum: { pos: [2.8, 2.1, 3.6], target: [0, 1.55, 0] },
-  carriage: { pos: [-2.4, 4.2, 4.3], target: [0, 3.25, 0] },
-  crank: { pos: [2.6, 5.2, 3.5], target: [0.2, 3.9, 0] },
-  registers: { pos: [-0.8, 3.7, 4.0], target: [-0.1, 3.25, 0.4] },
+  drum: { pos: [3.6, 3.2, 4.8], target: [0, 2.3, 0] },
+  carriage: { pos: [-2.8, 4.6, 5.1], target: [-0.1, 3.15, 0] },
+  crank: { pos: [3.0, 5.3, 4.3], target: [-0.15, 3.6, 0] },
+  registers: { pos: [-1.05, 4.45, 5.6], target: [-0.05, 3.2, 0.15] },
   side: { pos: [5.4, 2.6, 2.2], target: [0, 2.1, 0] },
+};
+
+/**
+ * Dolly-out factor for narrow viewports. Continuous in aspect so
+ * near-square portrait windows (aspect ~0.85, e.g. a tablet or a
+ * half-screen desktop window) also pull back instead of cropping
+ * the model at the edges; landscape windows keep the preset as-is.
+ */
+const frameScale = (aspect: number): number =>
+  aspect >= 1.15 ? 1 : Math.min(1.45, 0.98 / Math.max(0.4, aspect));
+
+/** Camera position for a preset, dollied out from its target. */
+const framedPos = (spec: CameraSpec, aspect: number): [number, number, number] => {
+  const s = frameScale(aspect);
+  return [
+    spec.target[0] + (spec.pos[0] - spec.target[0]) * s,
+    spec.target[1] + (spec.pos[1] - spec.target[1]) * s,
+    spec.target[2] + (spec.pos[2] - spec.target[2]) * s,
+  ];
 };
 
 export interface CurtaViewportProps {
@@ -138,14 +161,8 @@ export function CurtaViewport({
     scene.fog = new THREE.FogExp2(0x16171a, 0.042);
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 60);
-    // Responsive framing: pull back slightly on portrait smartphone screens
-    const initAspect = width / height;
-    const portraitScale = initAspect < 0.85 ? 1.28 : 1.0;
-    camera.position.set(
-      CAMERA_PRESETS.hero.pos[0] * portraitScale,
-      CAMERA_PRESETS.hero.pos[1] * (initAspect < 0.85 ? 1.08 : 1.0),
-      CAMERA_PRESETS.hero.pos[2] * portraitScale,
-    );
+    // Responsive framing: pull back on narrow/portrait screens
+    camera.position.set(...framedPos(CAMERA_PRESETS.hero, width / height));
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -589,13 +606,8 @@ export function CurtaViewport({
     const spec = CAMERA_PRESETS[cameraPreset];
     const container = mountRef.current;
     const aspect = container ? container.clientWidth / Math.max(1, container.clientHeight) : 1;
-    const scale = aspect < 0.85 ? 1.24 : 1.0;
 
-    camTransitionRef.current.pos.set(
-      spec.pos[0] * scale,
-      spec.pos[1] * (aspect < 0.85 ? 1.06 : 1.0),
-      spec.pos[2] * scale,
-    );
+    camTransitionRef.current.pos.set(...framedPos(spec, aspect));
     camTransitionRef.current.target.set(spec.target[0], spec.target[1], spec.target[2]);
     camTransitionRef.current.active = true;
     requestRenderRef.current?.();
