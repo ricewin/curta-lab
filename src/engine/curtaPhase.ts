@@ -194,6 +194,49 @@ export function clearSweep(
   return { arcDeg, toStopDeg: fromStopDeg + arcDeg };
 }
 
+/** Stop angle a direct drag settles on when released.
+ * `startAngle` / `releaseAngle` are unwrapped: the lever angle
+ * accumulates a full turn per clear, so after a few clears it sits
+ * far outside [0, 360). Candidates must therefore be generated
+ * around the release angle, not around zero -- a fixed k range
+ * around zero misses the next stop once |angle| exceeds ~720deg,
+ * leaving the lever mid-sector (or spinning extra turns to a far
+ * representative of a stop, clearing the wrong sector on the way).
+ * An intentional drag (>= threshold) advances to the first stop at
+ * or beyond the release angle in the drag direction, completing
+ * that sector; a barely-moved release snaps to the nearest stop. */
+export function clearReleaseSnapAngle(
+  startAngle: number,
+  releaseAngle: number,
+): number {
+  const net = releaseAngle - startAngle;
+  let snapAngle = releaseAngle;
+  let best = Infinity;
+  if (Math.abs(net) >= CLEAR.dragAdvanceThresholdDeg) {
+    const dir = Math.sign(net);
+    for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
+      const k0 = Math.round((releaseAngle - stop) / 360);
+      for (let k = k0 - 2; k <= k0 + 2; k++) {
+        const cand = stop + 360 * k;
+        const ahead = dir * (cand - releaseAngle);
+        if (ahead >= -0.5 && ahead < best) {
+          best = ahead;
+          snapAngle = cand;
+        }
+      }
+    }
+  } else {
+    for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
+      const cand = stop + 360 * Math.round((releaseAngle - stop) / 360);
+      if (Math.abs(cand - releaseAngle) < best) {
+        best = Math.abs(cand - releaseAngle);
+        snapAngle = cand;
+      }
+    }
+  }
+  return snapAngle;
+}
+
 /** Travel distance (deg along the sweep) at which the lever passes
  * a dial at the given angle, or null if the sweep never reaches it. */
 export function clearPassDistance(

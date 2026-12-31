@@ -13,6 +13,7 @@ import {
   CLEAR,
   carryDropAmount,
   clearPassDistance,
+  clearReleaseSnapAngle,
   carryWindow,
   clearSweep,
   dialAngleDeg,
@@ -1162,6 +1163,20 @@ export function buildStepCurtaModel(
   // the half-turn-ish motion the user asked for, landed exactly on
   // a stop. A barely-moved release (< threshold, tap-like jitter
   // that still counted as moved) snaps to the nearest stop.
+  // Dial-angle representatives near an unwrapped lever angle. The
+  // lever angle accumulates a turn per clear, so fixed reps at
+  // dial-360/dial/dial+360 fall outside the swept interval after a
+  // few clears and passed dials stop counting as cleared.
+  const dialRepsNear = (dial: number, nearAngle: number): number[] => {
+    const k0 = Math.round((nearAngle - dial) / 360);
+    return [dial + 360 * (k0 - 1), dial + 360 * k0, dial + 360 * (k0 + 1)];
+  };
+  // Wrap a settled lever angle back to [0, 360) so it does not
+  // accumulate turns indefinitely (visual pose is unchanged: the
+  // stops are 15/145deg modulo 360).
+  const normalizeClearAngle = (angle: number): number =>
+    ((angle % 360) + 360) % 360;
+
   const dragDigits = (
     kind: 'result' | 'counter',
     targets: number[],
@@ -1194,6 +1209,7 @@ export function buildStepCurtaModel(
       crankSeqs.length = 0;
       clearLiftAmt = 0;
     }
+    clearLeverAngle = normalizeClearAngle(clearLeverAngle);
     // Settle any residual damping so drag starts from exact digits.
     targetResultUnwrapped.forEach((v, i) => (currentResultDigits[i] = v));
     targetCounterUnwrapped.forEach((v, i) => (currentCounterDigits[i] = v));
@@ -1219,7 +1235,7 @@ export function buildStepCurtaModel(
     clearDrag.min = Math.min(clearDrag.min, angle);
     clearDrag.max = Math.max(clearDrag.max, angle);
     for (const d of [...clearDrag.result, ...clearDrag.counter]) {
-      for (const rep of [d.dial - 360, d.dial, d.dial + 360]) {
+      for (const rep of dialRepsNear(d.dial, angle)) {
         if (rep < clearDrag.min || rep > clearDrag.max) continue;
         const overshoot = Math.max(clearDrag.max - rep, rep - clearDrag.min);
         d.progress = Math.max(
@@ -1239,32 +1255,7 @@ export function buildStepCurtaModel(
     // counter dial sits 15deg from the 145deg stop). Dragging past
     // a stop continues to the following one, so a near-full turn
     // completes the full turn and clears both registers.
-    const net = drag.angle - drag.startAngle;
-    let snapAngle = drag.angle;
-    if (Math.abs(net) >= CLEAR.dragAdvanceThresholdDeg) {
-      const dir = Math.sign(net);
-      let best = Infinity;
-      for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
-        for (let k = -2; k <= 2; k++) {
-          const cand = stop + 360 * k;
-          const ahead = dir * (cand - drag.angle);
-          if (ahead >= -0.5 && ahead < best) {
-            best = ahead;
-            snapAngle = cand;
-          }
-        }
-      }
-    } else {
-      // Barely moved: nearest stop (15/145deg modulo 360).
-      let best = Infinity;
-      for (const stop of [CLEAR.stopA, CLEAR.stopB]) {
-        const cand = stop + 360 * Math.round((drag.angle - stop) / 360);
-        if (Math.abs(cand - drag.angle) < best) {
-          best = Math.abs(cand - drag.angle);
-          snapAngle = cand;
-        }
-      }
-    }
+    const snapAngle = clearReleaseSnapAngle(drag.startAngle, drag.angle);
     const arcDeg = snapAngle - drag.angle;
     const lo = Math.min(drag.min, snapAngle);
     const hi = Math.max(drag.max, snapAngle);
@@ -1274,7 +1265,7 @@ export function buildStepCurtaModel(
       targets: number[],
     ) =>
       digits.map((d, i) => {
-        const reps = [d.dial - 360, d.dial, d.dial + 360];
+        const reps = dialRepsNear(d.dial, drag.angle);
         const cleared = reps.some((rep) => rep >= lo && rep <= hi);
         if (!cleared) return { from: current[i], to: targets[i], pass: null };
         const snapRep = reps.find(
@@ -1310,7 +1301,7 @@ export function buildStepCurtaModel(
       digits.reduce(
         (sum, d, i) =>
           sum +
-            ([d.dial - 360, d.dial, d.dial + 360].some(
+            (dialRepsNear(d.dial, drag.angle).some(
               (rep) => rep >= lo && rep <= hi,
             )
               ? 0
@@ -1459,7 +1450,10 @@ export function buildStepCurtaModel(
       if (clearProgress >= 1) {
         activeClear.result.forEach((d, i) => (currentResultDigits[i] = d.to));
         activeClear.counter.forEach((d, i) => (currentCounterDigits[i] = d.to));
-        clearLeverAngle = activeClear.fromAngle + activeClear.arcDeg;
+        // Settled on a stop: wrap to [0, 360) so repeated clears
+        // do not accumulate turns (see clearReleaseSnapAngle).
+        clearLeverAngle = normalizeClearAngle(
+          activeClear.fromAngle + activeClear.arcDeg);
         clearLiftAmt = 0;
         activeClear = null;
       }

@@ -431,7 +431,7 @@ export function CurtaViewport({
       requestRender();
     };
 
-    const onPointerMove = (e: PointerEvent) => {
+    const updateClearDrag = (e: PointerEvent) => {
       const drag = clearDragState;
       if (!drag || e.pointerId !== drag.pointerId) return;
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) {
@@ -443,13 +443,30 @@ export function CurtaViewport({
       delta = ((delta + 540) % 360) - 180;
       drag.lastAngle = angle;
       drag.totalDelta += delta;
+      // A grab near the axis can sweep many degrees within a few
+      // screen pixels; that is a drag, not a tap.
+      if (Math.abs(drag.totalDelta) >= 2) drag.moved = true;
       rig.dragClearBy(drag.totalDelta);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!clearDragState || e.pointerId !== clearDragState.pointerId) return;
+      // Fast flicks coalesce moves; replay every sub-event so the
+      // angle delta never jumps far enough to wrap the wrong way.
+      const events = e.getCoalescedEvents?.() ?? [];
+      if (events.length > 0) events.forEach(updateClearDrag);
+      else updateClearDrag(e);
       requestRender();
     };
 
     const finishClearDrag = (e: PointerEvent) => {
       const drag = clearDragState;
       if (!drag || e.pointerId !== drag.pointerId) return;
+      // The release point itself may carry the final motion (no
+      // pointermove is guaranteed before pointerup on a fast
+      // flick); without this the snap is computed from a stale
+      // angle. Pointercancel coordinates are unreliable, skip it.
+      if (e.type === 'pointerup') updateClearDrag(e);
       clearDragState = null;
       controls.enabled = true;
       renderer.domElement.style.cursor = '';
