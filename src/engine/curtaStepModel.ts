@@ -1573,10 +1573,12 @@ export function buildStepCurtaModel(
 
     // Reversing lever slides down ~3.5mm into the reverse position
     // (travel estimated; the STEP geometry is the upper position).
-    // Only the black block/knob (10066) and reversing plate (10067)
-    // move; the shaft (10065) and sleeves (10137/10138) are the
-    // separate fixed reverse_fixed node and must not follow, or
-    // they penetrate the base plate.
+    // The black block/knob (10066), reversing plate (10067) and
+    // black collar (10138, on top of the plate) move together
+    // (user, 2026-12-31); the shaft (10065), sleeve (10137) and
+    // brass hex nut (90690A113, on the shaft above the frame plate)
+    // are the separate fixed reverse_fixed node and must not follow.
+    // The other six brass nuts cap the frame pillars 10064 (body).
     // The plate (z48.4-49.9, spanning the counter sector) contacts
     // the lower count-gear-I assemblies on all six counter shafts
     // (10038 ring z48.9-49.4, centred in the plate thickness), so
