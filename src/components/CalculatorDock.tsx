@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ArrowUpDown,
   RotateCcw,
   RotateCw,
   Trash2,
@@ -16,7 +17,14 @@ interface CalculatorDockProps {
   sliders: number[];
   carriagePos: number;
   isSubtractMode: boolean;
+  counterReversed: boolean;
   isTurning: boolean;
+  /** Safety interlock: mechanism moving, controls locked. */
+  controlsLocked: boolean;
+  crankLocked: boolean;
+  clearLocked: boolean;
+  carriageLocked: boolean;
+  crankQueueCount: number;
   viewStyle: ViewStyle;
   cutaway: number;
   exploded: number;
@@ -26,6 +34,7 @@ interface CalculatorDockProps {
   onClearSliders: () => void;
   onTurnCrank: () => void;
   onToggleSubtract: () => void;
+  onToggleReverse: () => void;
   onShiftCarriage: (delta: number) => void;
   onClear: (target: ClearTarget) => void;
   onSelectViewStyle: (style: ViewStyle) => void;
@@ -38,7 +47,13 @@ export function CalculatorDock({
   sliders,
   carriagePos,
   isSubtractMode,
+  counterReversed,
   isTurning,
+  controlsLocked,
+  crankLocked,
+  clearLocked,
+  carriageLocked,
+  crankQueueCount,
   viewStyle,
   cutaway,
   exploded,
@@ -48,6 +63,7 @@ export function CalculatorDock({
   onClearSliders,
   onTurnCrank,
   onToggleSubtract,
+  onToggleReverse,
   onShiftCarriage,
   onClear,
   onSelectViewStyle,
@@ -56,6 +72,12 @@ export function CalculatorDock({
   onResetCamera,
 }: CalculatorDockProps) {
   const [clearMenuOpen, setClearMenuOpen] = useState(false);
+  // If a clear becomes locked while the menu is open (e.g. lever
+  // grabbed in 3D), close it rather than offering a dead action.
+  useEffect(() => {
+    if (clearLocked) setClearMenuOpen(false);
+  }, [clearLocked]);
+  const lockTitle = '動作中は安全機構で固定されています';
 
   const inputValue = slidersToValue(sliders);
   const multiplier = 10 ** (carriagePos - 1);
@@ -89,31 +111,34 @@ export function CalculatorDock({
             <div className="absolute right-3 bottom-[68px] z-30 flex flex-col gap-1 rounded-xl border border-white/15 bg-[#22252b] p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.65)]">
               <button
                 type="button"
+                disabled={clearLocked}
                 onClick={() => {
                   onClear('result');
                   setClearMenuOpen(false);
                 }}
-                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10"
+                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10 disabled:opacity-40"
               >
                 結果レジスタを 0 に
               </button>
               <button
                 type="button"
+                disabled={clearLocked}
                 onClick={() => {
                   onClear('counter');
                   setClearMenuOpen(false);
                 }}
-                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10"
+                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10 disabled:opacity-40"
               >
                 回転カウンタを 0 に
               </button>
               <button
                 type="button"
+                disabled={clearLocked}
                 onClick={() => {
                   onClear('both');
                   setClearMenuOpen(false);
                 }}
-                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#e07065] hover:bg-[#c24136]/20"
+                className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#e07065] hover:bg-[#c24136]/20 disabled:opacity-40"
               >
                 すべてクリア
               </button>
@@ -204,14 +229,16 @@ export function CalculatorDock({
               </span>
               <button
                 type="button"
+                disabled={controlsLocked}
+                title={controlsLocked ? lockTitle : undefined}
                 onClick={onClearSliders}
-                className="text-[11px] text-[#a8a298] hover:text-[#d4a24c] transition-colors whitespace-nowrap"
+                className="text-[11px] text-[#a8a298] hover:text-[#d4a24c] transition-colors whitespace-nowrap disabled:opacity-40 disabled:hover:text-[#a8a298]"
               >
                 入力を0に戻す
               </button>
             </div>
 
-            <div className="grid grid-cols-8 gap-1">
+            <div className={`grid grid-cols-8 gap-1 transition-opacity ${controlsLocked ? 'opacity-55' : ''}`}>
               {Array.from({ length: SLIDER_COUNT }).map((_, colIdx) => {
                 // Visual left-to-right: digit 7 (10^7) -> digit 0 (ones)
                 const sliderIdx = SLIDER_COUNT - 1 - colIdx;
@@ -228,6 +255,7 @@ export function CalculatorDock({
                   >
                     <button
                       type="button"
+                      disabled={controlsLocked}
                       onClick={() => onChangeSlider(sliderIdx, (val + 1) % 10)}
                       aria-label={`${10 ** sliderIdx}の位を増やす`}
                       className="flex h-6 w-full items-center justify-center text-[#9e988c] active:text-[#d4a24c] hover:text-[#edeae3]"
@@ -236,6 +264,7 @@ export function CalculatorDock({
                     </button>
                     <button
                       type="button"
+                      disabled={controlsLocked}
                       onClick={() => onChangeSlider(sliderIdx, (val + 1) % 10)}
                       className="font-mono-tabular flex h-7 w-full items-center justify-center text-sm font-semibold text-[#edeae3]"
                       aria-label={`${10 ** sliderIdx}の位は ${val}`}
@@ -244,6 +273,7 @@ export function CalculatorDock({
                     </button>
                     <button
                       type="button"
+                      disabled={controlsLocked}
                       onClick={() => onChangeSlider(sliderIdx, (val + 9) % 10)}
                       aria-label={`${10 ** sliderIdx}の位を減らす`}
                       className="flex h-6 w-full items-center justify-center text-[#9e988c] active:text-[#d4a24c] hover:text-[#edeae3]"
@@ -257,13 +287,15 @@ export function CalculatorDock({
           </div>
 
           {/* Row 3: Primary Tactile Action Controls (thumb-zone >= 48px) */}
-          <div className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-1.5 sm:gap-2">
             {/* + / - Lift Lever Toggle */}
             <button
               type="button"
+              disabled={controlsLocked}
+              title={controlsLocked ? lockTitle : undefined}
               onClick={onToggleSubtract}
               aria-pressed={isSubtractMode}
-              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-3 transition-all active:scale-[0.97] ${
+              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-3 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
                 isSubtractMode
                   ? 'border-[#d65b4f] bg-[#6e241e] text-[#fcebe9]'
                   : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
@@ -277,11 +309,33 @@ export function CalculatorDock({
               </span>
             </button>
 
+            {/* Reversing Lever Toggle (up = normal, down = counter reversed) */}
+            <button
+              type="button"
+              disabled={controlsLocked}
+              onClick={onToggleReverse}
+              aria-pressed={counterReversed}
+              aria-label="反転レバー"
+              title={controlsLocked ? lockTitle : '反転レバー：下にすると回転数の増減が反転（除算用）'}
+              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2.5 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
+                counterReversed
+                  ? 'border-[#d4a24c] bg-[#3a2f16] text-[#f3dfae]'
+                  : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
+              }`}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
+                反転{counterReversed ? '・下' : '・上'}
+              </span>
+            </button>
+
             {/* Primary Crank Turn CTA */}
             <button
               type="button"
+              disabled={crankLocked}
+              title={crankLocked ? lockTitle : undefined}
               onClick={onTurnCrank}
-              className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-all active:scale-[0.98] shadow-[0_4px_14px_rgba(0,0,0,0.4)] ${
+              className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-all active:scale-[0.98] shadow-[0_4px_14px_rgba(0,0,0,0.4)] disabled:opacity-55 disabled:active:scale-100 ${
                 isSubtractMode
                   ? 'bg-[#b9342a] text-[#fff6f4] hover:bg-[#c83c32]'
                   : 'bg-[#d4a24c] text-[#141518] hover:bg-[#dfae5a]'
@@ -292,7 +346,9 @@ export function CalculatorDock({
                   isTurning ? 'rotate-[360deg]' : ''
                 }`}
               />
-              <span className="whitespace-nowrap">ハンドルを回す</span>
+              <span className="whitespace-nowrap">
+                ハンドルを回す{crankQueueCount > 1 ? ` ×${crankQueueCount}` : ''}
+              </span>
             </button>
 
             {/* Carriage Shift (<< / >>) */}
@@ -300,7 +356,7 @@ export function CalculatorDock({
               <button
                 type="button"
                 onClick={() => onShiftCarriage(1)}
-                disabled={carriagePos >= MAX_CARRIAGE}
+                disabled={carriageLocked || carriagePos >= MAX_CARRIAGE}
                 aria-label="桁を10倍へシフト"
                 title="桁を左へ（×10）"
                 className="flex h-[42px] w-8 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30"
@@ -313,7 +369,7 @@ export function CalculatorDock({
               <button
                 type="button"
                 onClick={() => onShiftCarriage(-1)}
-                disabled={carriagePos <= 1}
+                disabled={carriageLocked || carriagePos <= 1}
                 aria-label="桁を1/10へシフト"
                 title="桁を右へ（÷10）"
                 className="flex h-[42px] w-8 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30"
@@ -325,11 +381,12 @@ export function CalculatorDock({
             {/* Clear Ring Lever trigger */}
             <button
               type="button"
+              disabled={clearLocked}
               onClick={() => setClearMenuOpen((o) => !o)}
               aria-expanded={clearMenuOpen}
               aria-label="クリアメニュー"
-              title="クリアレバー"
-              className="flex min-h-[48px] w-11 flex-col items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97]"
+              title={clearLocked ? lockTitle : 'クリアレバー'}
+              className="flex min-h-[48px] w-11 flex-col items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100"
             >
               {clearMenuOpen ? (
                 <RotateCcw className="h-4 w-4 text-[#d4a24c]" />
