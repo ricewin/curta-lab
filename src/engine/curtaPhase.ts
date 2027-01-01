@@ -111,11 +111,15 @@ export function carryWindow(
     0.02,
     Math.min(pinContact, receiver.start - CARRY.dropLead),
   );
+  const returnStart = Math.min(
+    1,
+    Math.max(CARRY.returnStart, receiver.end + 0.02),
+  );
   return {
     dropStart,
     dropEnd: dropStart + CARRY.dropSpan,
-    returnStart: Math.max(CARRY.returnStart, receiver.end + 0.02),
-    returnEnd: CARRY.returnEnd,
+    returnStart,
+    returnEnd: Math.min(1, Math.max(CARRY.returnEnd, returnStart + 0.01)),
   };
 }
 

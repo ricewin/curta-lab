@@ -123,39 +123,18 @@ export default function App() {
     setDemoRunning(false);
   }, [setDemoRunning]);
 
-  // Prune finished operations and re-render at the next deadline so
-  // locked controls re-enable exactly when the mechanism settles.
+  // The rig owns settlement; wall-clock deadlines must not unlock controls.
   const refreshInterlock = useCallback(() => {
-    const now = Date.now();
-    const live = opsRef.current.filter((op) => op.endsAt > now);
-    if (live.length !== opsRef.current.length) {
-      opsRef.current = live;
-      setMechanismOps(live);
-    }
-    if (carriageUntilRef.current !== 0 && carriageUntilRef.current <= now) {
-      carriageUntilRef.current = 0;
-      setCarriageUntil(0);
-    }
     if (interlockTimerRef.current !== null) {
       window.clearTimeout(interlockTimerRef.current);
       interlockTimerRef.current = null;
-    }
-    const deadlines = [
-      ...opsRef.current.map((op) => op.endsAt),
-      ...(carriageUntilRef.current > now ? [carriageUntilRef.current] : []),
-    ];
-    if (deadlines.length > 0) {
-      interlockTimerRef.current = window.setTimeout(
-        refreshInterlock,
-        Math.max(10, Math.min(...deadlines) - now + 10),
-      );
     }
   }, []);
 
   const registerOp = useCallback(
     (kind: MechanismOp['kind'], durationMs: number) => {
       const now = Date.now();
-      const live = opsRef.current.filter((op) => op.endsAt > now);
+      const live = opsRef.current;
       const start = Math.max(now, live[live.length - 1]?.endsAt ?? now);
       opsRef.current = [...live, { kind, endsAt: start + durationMs }];
       setMechanismOps(opsRef.current);
@@ -175,9 +154,8 @@ export default function App() {
 
   // Fresh interlock checks for handlers (refs, never stale closures).
   const lockState = useCallback(() => {
-    const now = Date.now();
-    const live = opsRef.current.filter((op) => op.endsAt > now);
-    const carriageMoving = carriageUntilRef.current > now;
+    const live = opsRef.current;
+    const carriageMoving = carriageUntilRef.current !== 0;
     const crankInFlight = live.filter((op) => op.kind === 'crank').length;
     const hasClear = live.some((op) => op.kind === 'clear');
     const demo = demoRunningRef.current;
@@ -358,6 +336,13 @@ export default function App() {
   const handleClearDragCancel = useCallback(() => {
     clearDraggingRef.current = false;
     setClearDragging(false);
+  }, []);
+
+  const handleMechanismSettled = useCallback(() => {
+    opsRef.current = [];
+    setMechanismOps([]);
+    carriageUntilRef.current = 0;
+    setCarriageUntil(0);
   }, []);
 
   // Lever dragged by hand: rig already swept it and reports the
@@ -557,7 +542,11 @@ export default function App() {
         }
         schedule(1150 + 6 * 750, () => {
           audioRef.current?.playCrankLift(false);
-          setCurta((p) => ({ ...p, isSubtractMode: false }));
+          setCurta((p) => ({
+            ...p,
+            isSubtractMode: false,
+            counterReversed: false,
+          }));
           setDemoRunning(false);
         });
       } else if (demoKind === 'carry-clear') {
@@ -600,10 +589,9 @@ export default function App() {
   }, [handleTurnCrank, handleToggleMute]);
 
   // Derived interlock for rendering (handlers re-check via refs).
-  const renderNow = Date.now();
-  const liveOps = mechanismOps.filter((op) => op.endsAt > renderNow);
+  const liveOps = mechanismOps;
   const crankInFlight = liveOps.filter((op) => op.kind === 'crank').length;
-  const carriageMoving = carriageUntil > renderNow;
+  const carriageMoving = carriageUntil !== 0;
   const controlsLocked =
     isDemoRunning || clearDragging || carriageMoving || liveOps.length > 0;
   const crankLocked =
@@ -639,6 +627,7 @@ export default function App() {
         onClearDragStart={handleClearDragStart}
         onClearDragCancel={handleClearDragCancel}
         onClearDragEnd={handleClearDragEnd}
+        onMechanismSettled={handleMechanismSettled}
         onTapSlider={handleTapSlider}
       />
 

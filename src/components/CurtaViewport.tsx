@@ -34,10 +34,10 @@ const CAMERA_PRESETS: Record<CameraPreset, CameraSpec> = {
  * Dolly-out factor for narrow viewports. Continuous in aspect so
  * near-square portrait windows (aspect ~0.85, e.g. a tablet or a
  * half-screen desktop window) also pull back instead of cropping
- * the model at the edges; landscape windows keep the preset as-is.
+ * the model at the edges. The factor is continuous and never below 1.
  */
 const frameScale = (aspect: number): number =>
-  aspect >= 1.15 ? 1 : Math.min(1.45, 0.98 / Math.max(0.4, aspect));
+  Math.min(1.45, Math.max(1, 0.98 / Math.max(0.4, aspect)));
 
 /** Camera position for a preset, dollied out from its target. */
 const framedPos = (spec: CameraSpec, aspect: number): [number, number, number] => {
@@ -69,6 +69,7 @@ export interface CurtaViewportProps {
     values: { resultValue: number; counterValue: number },
     snapDurationMs: number,
   ) => void;
+  onMechanismSettled: () => void;
   onTapReverse: () => void;
   onTapSlider: (index: number) => void;
 }
@@ -89,6 +90,7 @@ export function CurtaViewport({
   onClearDragStart,
   onClearDragCancel,
   onClearDragEnd,
+  onMechanismSettled,
   onTapReverse,
   onTapSlider,
 }: CurtaViewportProps) {
@@ -103,6 +105,7 @@ export function CurtaViewport({
     onClearDragStart,
     onClearDragCancel,
     onClearDragEnd,
+    onMechanismSettled,
     onTapReverse,
     onTapSlider,
   });
@@ -113,6 +116,7 @@ export function CurtaViewport({
     onClearDragStart,
     onClearDragCancel,
     onClearDragEnd,
+    onMechanismSettled,
     onTapReverse,
     onTapSlider,
   };
@@ -263,6 +267,7 @@ export function CurtaViewport({
     let renderBusy = false;
     let renderDirty = false;
     let lastTime = performance.now();
+    let rigWasMoving = false;
 
     const afterDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -326,6 +331,10 @@ export function CurtaViewport({
 
         const ctrlMoving = controls.update();
         const rigMoving = rig.update(dt);
+        if (rigWasMoving && !rigMoving) {
+          callbacksRef.current.onMechanismSettled();
+        }
+        rigWasMoving = rigMoving;
 
         renderer.render(scene, camera);
 
@@ -489,6 +498,17 @@ export function CurtaViewport({
       requestRender();
     };
 
+    const cancelClearDrag = (e: PointerEvent) => {
+      const drag = clearDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      clearDragState = null;
+      rig.cancelClearDrag();
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      callbacksRef.current.onClearDragCancel();
+      requestRender();
+    };
+
     const onPointerUp = (e: PointerEvent) => {
       if (swallowedPointerId === e.pointerId) {
         swallowedPointerId = null;
@@ -526,7 +546,7 @@ export function CurtaViewport({
     renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
-    renderer.domElement.addEventListener('pointercancel', finishClearDrag);
+    renderer.domElement.addEventListener('pointercancel', cancelClearDrag);
 
     // WebGL context loss/restore safety
     const onContextLost = (e: Event) => {
@@ -565,7 +585,7 @@ export function CurtaViewport({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown, true);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('pointercancel', finishClearDrag);
+      renderer.domElement.removeEventListener('pointercancel', cancelClearDrag);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       rig.dispose();

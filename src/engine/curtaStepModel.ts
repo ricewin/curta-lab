@@ -1662,18 +1662,7 @@ export function buildStepCurtaModel(
     // children of carry_mech (springs/bearing blocks stay static);
     // gear nodes are children of the receiving shaft, so they rotate
     // with it. In the lite placeholder these nodes are empty.
-    if (clearDrag) {
-      moving = true;
-      clearLeverAngle = clearDrag.angle;
-      clearLiftAmt = THREE.MathUtils.damp(clearLiftAmt, 1, 10, safeDt);
-      const applyDrag = (digits: number[], planned: ClearDragDigit[]) => {
-        planned.forEach((d, i) => {
-          digits[i] = d.from + (d.to - d.from) * d.progress;
-        });
-      };
-      applyDrag(currentResultDigits, clearDrag.result);
-      applyDrag(currentCounterDigits, clearDrag.counter);
-    } else if (activePlan && crankFraction !== null) {
+    if (activePlan && crankFraction !== null) {
       for (const c of activePlan.carries) {
         const amt = carryDropAmount(c.window, crankFraction);
         if (amt <= 0) continue;
