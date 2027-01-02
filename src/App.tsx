@@ -3,7 +3,7 @@ import { CalculatorDock } from './components/CalculatorDock';
 import { CurtaViewport } from './components/CurtaViewport';
 import { LearningSheet } from './components/LearningSheet';
 import { ModeHeader } from './components/ModeHeader';
-import { CHALLENGES } from './data/lessons';
+import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from './data/lessons';
 import { CurtaAudio } from './engine/curtaAudio';
 import {
   MAX_CARRIAGE,
@@ -19,6 +19,7 @@ import type {
   CrankEvent,
   CurtaState,
   HighlightPart,
+  LearnTab,
   LessonItem,
   ViewStyle,
 } from './types/curta';
@@ -71,7 +72,15 @@ export default function App() {
   const [mechanismOps, setMechanismOps] = useState<MechanismOp[]>([]);
   const [carriageUntil, setCarriageUntil] = useState(0);
   const [clearDragging, setClearDragging] = useState(false);
+  const [sliderDragging, setSliderDragging] = useState(false);
+  const [markerDragging, setMarkerDragging] = useState(false);
 
+  // Learning sub-tab and selections are kept here, not in LearningSheet,
+  // so returning from free calculation restores the last open tab
+  // (the sheet unmounts while calc mode is shown).
+  const [learnTab, setLearnTab] = useState<LearnTab>('mechanism');
+  const [learnHistoryIdx, setLearnHistoryIdx] = useState(0);
+  const [learnLessonIdx, setLearnLessonIdx] = useState(0);
   const [activeChallengeId, setActiveChallengeId] = useState(CHALLENGES[0].id);
   const [solvedChallenges, setSolvedChallenges] = useState<string[]>([]);
 
@@ -415,14 +424,29 @@ export default function App() {
       if (nextMode === 'calc') {
         setHighlight('none');
       } else {
-        setViewStyle('xray');
-        setCutaway(0.88);
-        setExploded(0.12);
-        setHighlight('drum');
-        triggerCamera('drum');
+        // Focus the scene for the restored sub-tab/selection, matching
+        // what picking that tab in LearningSheet would do.
+        const focus =
+          learnTab === 'history'
+            ? { ...HISTORY_TIMELINE[learnHistoryIdx], highlight: 'none' as HighlightPart }
+            : learnTab === 'mechanism'
+              ? MECHANISM_LESSONS[learnLessonIdx]
+              : {
+                  cameraPreset: 'hero' as CameraPreset,
+                  cutaway: 0.25,
+                  exploded: 0,
+                  highlight: 'none' as HighlightPart,
+                };
+        setCutaway(focus.cutaway);
+        setExploded(focus.exploded);
+        setHighlight(focus.highlight);
+        setViewStyle(
+          focus.exploded > 0.3 ? 'exploded' : focus.cutaway > 0.2 ? 'xray' : 'solid',
+        );
+        triggerCamera(focus.cameraPreset);
       }
     },
-    [clearPendingDemos, triggerCamera],
+    [clearPendingDemos, triggerCamera, learnTab, learnHistoryIdx, learnLessonIdx],
   );
 
   const handleFocusScene = useCallback(
@@ -699,6 +723,12 @@ export default function App() {
         />
       ) : (
         <LearningSheet
+          tab={learnTab}
+          onTabChange={setLearnTab}
+          historyIdx={learnHistoryIdx}
+          onHistoryIdxChange={setLearnHistoryIdx}
+          lessonIdx={learnLessonIdx}
+          onLessonIdxChange={setLearnLessonIdx}
           resultValue={curta.resultValue}
           isDemoRunning={isDemoRunning}
           collapsed={dockCollapsed}

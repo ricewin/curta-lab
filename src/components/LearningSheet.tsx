@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -10,11 +9,22 @@ import {
   Compass,
 } from 'lucide-react';
 import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from '../data/lessons';
-import type { CameraPreset, HighlightPart, LessonItem } from '../types/curta';
-
-type LearnTab = 'history' | 'mechanism' | 'challenge';
+import type {
+  CameraPreset,
+  HighlightPart,
+  LearnTab,
+  LessonItem,
+} from '../types/curta';
 
 interface LearningSheetProps {
+  /** Sub-tab and selections live in App so they survive mode switches
+   *  (this sheet unmounts while free calculation is shown). */
+  tab: LearnTab;
+  onTabChange: (tab: LearnTab) => void;
+  historyIdx: number;
+  onHistoryIdxChange: (idx: number) => void;
+  lessonIdx: number;
+  onLessonIdxChange: (idx: number) => void;
   resultValue: number;
   isDemoRunning: boolean;
   collapsed: boolean;
@@ -39,6 +49,12 @@ interface LearningSheetProps {
 }
 
 export function LearningSheet({
+  tab,
+  onTabChange,
+  historyIdx,
+  onHistoryIdxChange,
+  lessonIdx,
+  onLessonIdxChange,
   resultValue,
   isDemoRunning,
   collapsed,
@@ -55,10 +71,6 @@ export function LearningSheet({
   controlsLocked,
   crankLocked,
 }: LearningSheetProps) {
-  const [tab, setTab] = useState<LearnTab>('mechanism');
-  const [historyIdx, setHistoryIdx] = useState(0);
-  const [lessonIdx, setLessonIdx] = useState(0);
-
   const currentHistory = HISTORY_TIMELINE[historyIdx];
   const currentLesson = MECHANISM_LESSONS[lessonIdx];
   const currentChallenge =
@@ -66,7 +78,7 @@ export function LearningSheet({
   const isCurrentSolved = solvedChallenges.includes(currentChallenge.id);
 
   const handleHistoryPick = (idx: number) => {
-    setHistoryIdx(idx);
+    onHistoryIdxChange(idx);
     const item = HISTORY_TIMELINE[idx];
     onFocusScene({
       cameraPreset: item.cameraPreset,
@@ -77,7 +89,7 @@ export function LearningSheet({
   };
 
   const handleLessonPick = (idx: number) => {
-    setLessonIdx(idx);
+    onLessonIdxChange(idx);
     const item = MECHANISM_LESSONS[idx];
     onFocusScene({
       cameraPreset: item.cameraPreset,
@@ -88,7 +100,7 @@ export function LearningSheet({
   };
 
   const handleTabChange = (nextTab: LearnTab) => {
-    setTab(nextTab);
+    onTabChange(nextTab);
     if (nextTab === 'history') {
       const h = HISTORY_TIMELINE[historyIdx];
       onFocusScene({
