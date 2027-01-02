@@ -1153,12 +1153,16 @@ export function buildStepCurtaModel(
       // carriage markers ride carriage_core, so carriage rotation
       // and lift carry them; the body markers ride decimal_markers
       // (whose explode offset moves them with the shell band).
+      const nextMarkerGroups: Record<MarkerSystem, ExtractedMarker[]> = {
+        carriage: [],
+        body: [],
+      };
       (Object.keys(MARKER_SYSTEMS) as MarkerSystem[]).forEach((system) => {
         const def = MARKER_SYSTEMS[system];
         const extracted = extractMarkers(
           system, result.get(def.node)!, geometries, materials,
         );
-        markerGroups[system] = extracted ?? [];
+        nextMarkerGroups[system] = extracted ?? [];
         if (!extracted) return;
         if (markerAngles[system].length !== extracted.length) {
           markerAngles[system] = extracted.map((m) => m.initialAngle);
@@ -1182,6 +1186,7 @@ export function buildStepCurtaModel(
       addPrintedMarkings(result, geometries, materials, textures, smoothLite);
       detentDeforms = collectDetentDeforms(result);
       root.add(model);
+      markerGroups = nextMarkerGroups;
       interactables.length = 0;
       interactables.push(...semanticInteractables);
       return { nodes: result, model };
@@ -1744,7 +1749,7 @@ export function buildStepCurtaModel(
     const def = MARKER_SYSTEMS[system];
     const lo = def.barrierDeg + def.marginDeg;
     const hi = def.barrierDeg + 360 - def.marginDeg;
-    const pos = startAngles.slice();
+    const pos = markerAngles[system].slice();
     pos[index] = startAngles[index] + deltaDeg;
     // Push neighbours ahead of the dragged marker, then compress
     // the pushed cluster against the screw at either end. Order
