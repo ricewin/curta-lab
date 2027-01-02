@@ -83,7 +83,7 @@ export function CalculatorDock({
   const multiplier = 10 ** (carriagePos - 1);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-2.5 pb-safe sm:px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-2 pb-safe sm:px-4">
       {/* Collapse / Expand tab handle attached directly above the dock */}
       <button
         type="button"
@@ -105,7 +105,7 @@ export function CalculatorDock({
       </button>
 
       {!collapsed && (
-        <div className="pointer-events-auto relative w-full max-w-[600px] rounded-2xl border border-white/12 bg-[#1a1c20]/96 p-3 shadow-[0_14px_36px_rgba(0,0,0,0.62)]">
+        <div className="pointer-events-auto relative w-full max-w-[600px] rounded-2xl border border-white/12 bg-[#1a1c20]/96 p-2.5 shadow-[0_14px_36px_rgba(0,0,0,0.62)] sm:p-3">
           {/* Clear submenu popup anchored inside dock */}
           {clearMenuOpen && (
             <div className="absolute right-3 bottom-[68px] z-30 flex flex-col gap-1 rounded-xl border border-white/15 bg-[#22252b] p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.65)]">
@@ -287,15 +287,15 @@ export function CalculatorDock({
           </div>
 
           {/* Row 3: Primary Tactile Action Controls (thumb-zone >= 48px) */}
-          <div className="grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-1 min-[400px]:gap-1.5 sm:gap-2">
             {/* + / - Lift Lever Toggle */}
             <button
               type="button"
               disabled={controlsLocked}
-              title={controlsLocked ? lockTitle : undefined}
+              title={controlsLocked ? lockTitle : 'ハンドルの引き上げで加算／減算を切り替え'}
               onClick={onToggleSubtract}
               aria-pressed={isSubtractMode}
-              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-3 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
+              className={`flex min-h-[48px] w-11 shrink-0 flex-col items-center justify-center rounded-xl border px-1 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
                 isSubtractMode
                   ? 'border-[#d65b4f] bg-[#6e241e] text-[#fcebe9]'
                   : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
@@ -305,7 +305,7 @@ export function CalculatorDock({
                 {isSubtractMode ? '−' : '+'}
               </span>
               <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
-                {isSubtractMode ? '引き上げ' : '通常'}
+                {isSubtractMode ? '減算' : '加算'}
               </span>
             </button>
 
@@ -317,7 +317,7 @@ export function CalculatorDock({
               aria-pressed={counterReversed}
               aria-label="反転レバー"
               title={controlsLocked ? lockTitle : '反転レバー：下にすると回転数の増減が反転（除算用）'}
-              className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2.5 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
+              className={`flex min-h-[48px] shrink-0 flex-col items-center justify-center rounded-xl border px-2 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
                 counterReversed
                   ? 'border-[#d4a24c] bg-[#3a2f16] text-[#f3dfae]'
                   : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
@@ -335,31 +335,31 @@ export function CalculatorDock({
               disabled={crankLocked}
               title={crankLocked ? lockTitle : undefined}
               onClick={onTurnCrank}
-              className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-all active:scale-[0.98] shadow-[0_4px_14px_rgba(0,0,0,0.4)] disabled:opacity-55 disabled:active:scale-100 ${
+              className={`flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-1.5 text-xs font-bold min-[390px]:px-2 min-[390px]:text-[13px] min-[430px]:gap-2 min-[430px]:px-3 min-[430px]:text-sm sm:px-4 transition-all active:scale-[0.98] shadow-[0_4px_14px_rgba(0,0,0,0.4)] disabled:opacity-55 disabled:active:scale-100 ${
                 isSubtractMode
                   ? 'bg-[#b9342a] text-[#fff6f4] hover:bg-[#c83c32]'
                   : 'bg-[#d4a24c] text-[#141518] hover:bg-[#dfae5a]'
               }`}
             >
               <RotateCw
-                className={`h-4 w-4 transition-transform duration-500 ${
+                className={`hidden h-4 w-4 shrink-0 transition-transform duration-500 min-[390px]:block ${
                   isTurning ? 'rotate-[360deg]' : ''
                 }`}
               />
-              <span className="whitespace-nowrap">
+              <span className="min-w-0 truncate whitespace-nowrap">
                 ハンドルを回す{crankQueueCount > 1 ? ` ×${crankQueueCount}` : ''}
               </span>
             </button>
 
             {/* Carriage Shift (<< / >>) */}
-            <div className="flex items-center rounded-xl border border-white/12 bg-[#23262d] p-0.5">
+            <div className="flex shrink-0 items-center rounded-xl border border-white/12 bg-[#23262d] p-0.5">
               <button
                 type="button"
                 onClick={() => onShiftCarriage(1)}
                 disabled={carriageLocked || carriagePos >= MAX_CARRIAGE}
                 aria-label="桁を10倍へシフト"
                 title="桁を左へ（×10）"
-                className="flex h-[42px] w-8 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30"
+                className="flex h-[42px] w-7 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30 min-[400px]:w-8"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -372,7 +372,7 @@ export function CalculatorDock({
                 disabled={carriageLocked || carriagePos <= 1}
                 aria-label="桁を1/10へシフト"
                 title="桁を右へ（÷10）"
-                className="flex h-[42px] w-8 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30"
+                className="flex h-[42px] w-7 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30 min-[400px]:w-8"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -386,7 +386,7 @@ export function CalculatorDock({
               aria-expanded={clearMenuOpen}
               aria-label="クリアメニュー"
               title={clearLocked ? lockTitle : 'クリアレバー'}
-              className="flex min-h-[48px] w-11 flex-col items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100"
+              className="flex min-h-[48px] w-10 shrink-0 flex-col min-[400px]:w-11 items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100"
             >
               {clearMenuOpen ? (
                 <RotateCcw className="h-4 w-4 text-[#d4a24c]" />

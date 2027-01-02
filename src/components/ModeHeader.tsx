@@ -9,6 +9,7 @@ interface ModeHeaderProps {
   counterValue: number;
   carriagePos: number;
   isSubtractMode: boolean;
+  counterReversed: boolean;
   muted: boolean;
   onToggleMute: () => void;
   showRegisters: boolean;
@@ -21,6 +22,7 @@ export function ModeHeader({
   counterValue,
   carriagePos,
   isSubtractMode,
+  counterReversed,
   muted,
   onToggleMute,
   showRegisters,
@@ -84,7 +86,7 @@ export function ModeHeader({
 
       {/* Authentic Curta dual register strip (compact, unobstructed center) */}
       {showRegisters && (
-        <div className="pointer-events-auto mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 rounded-lg border border-white/10 bg-[#18191d]/95 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.4)]">
+        <div className="pointer-events-auto mt-2 flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-1.5 rounded-lg border border-white/10 bg-[#18191d]/95 px-3 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.4)]">
           {/* Result Register: white on black */}
           <div className="flex items-center gap-2">
             <span className="whitespace-nowrap text-[11px] font-medium text-[#b6b0a4]">結果</span>
@@ -117,6 +119,10 @@ export function ModeHeader({
             <span aria-hidden="true">·</span>
             <span className={isSubtractMode ? 'font-medium text-[#e07065]' : 'text-[#d4a24c]'}>
               {isSubtractMode ? '減算 (−)' : '加算 (+)'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={counterReversed ? 'font-medium text-[#d4a24c]' : undefined}>
+              反転{counterReversed ? '・下' : '・上'}
             </span>
           </div>
         </div>
