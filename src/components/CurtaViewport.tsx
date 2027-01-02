@@ -267,7 +267,7 @@ export function CurtaViewport({
     let renderBusy = false;
     let renderDirty = false;
     let lastTime = performance.now();
-    let rigWasMoving = false;
+    let rigMechanismWasMoving = false;
 
     const afterDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -330,11 +330,13 @@ export function CurtaViewport({
         }
 
         const ctrlMoving = controls.update();
-        const rigMoving = rig.update(dt);
-        if (rigWasMoving && !rigMoving) {
+        // rigMoving includes the learning-highlight pulse (render
+        // loop only); settlement is the mechanism coming to rest.
+        const { moving: rigMoving, mechanismMoving } = rig.update(dt);
+        if (rigMechanismWasMoving && !mechanismMoving) {
           callbacksRef.current.onMechanismSettled();
         }
-        rigWasMoving = rigMoving;
+        rigMechanismWasMoving = mechanismMoving;
 
         renderer.render(scene, camera);
 
