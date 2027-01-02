@@ -242,7 +242,7 @@ export default function App() {
 
   const handleClearSliders = useCallback(() => {
     if (lockState().controls) return;
-    audioRef.current?.playClearSweep();
+    audioRef.current?.playSliderReset();
     setCurta((prev) => ({
       ...prev,
       sliders: [0, 0, 0, 0, 0, 0, 0, 0],
