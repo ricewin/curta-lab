@@ -64,6 +64,37 @@ export interface CurtaModelRig {
   cancelClearDrag: () => void;
   /** Carriage-local angle (deg) of a world point around the axis. */
   clearPointerAngle: (worldPoint: THREE.Vector3) => number | null;
+  /** Direct setting-lever drag: the lever (plus its setting gear
+   * and register drum) follows a continuous 0..9 value while
+   * dragged, then snaps to the nearest detent on release. */
+  beginSliderDrag: (index: number, startValue: number) => boolean;
+  dragSliderTo: (value: number) => void;
+  /** Release: returns the snapped detent value. */
+  endSliderDrag: () => number | null;
+  /** Cancel: returns the value the drag started from. */
+  cancelSliderDrag: () => number | null;
+  /** Direct decimal-marker drag: each marker (part 10046) slides
+   * freely along its groove, pushes its neighbours when it catches
+   * up with them, and cannot pass the screw that closes the groove
+   * (carriage screw 2118 at 145deg, body screw 2118 at 72deg).
+   * Angles are degrees in the parent node's local frame, unwrapped
+   * into (barrier, barrier + 360). Markers are not part of the
+   * mechanism, so grabbing one is allowed while it runs; only the
+   * exploded view (markers offset from their groove) refuses. */
+  beginMarkerDrag: (system: MarkerSystem, index: number) => boolean;
+  dragMarkerBy: (deltaDeg: number) => void;
+  endMarkerDrag: () => void;
+  cancelMarkerDrag: () => void;
+  /** Parent-local angle (deg) of a world point around the axis. */
+  markerPointerAngle: (
+    system: MarkerSystem,
+    worldPoint: THREE.Vector3,
+  ) => number | null;
+  getMarkerAngles: () => Record<MarkerSystem, number[]>;
+  markerWorldPosition: (
+    system: MarkerSystem,
+    index: number,
+  ) => THREE.Vector3 | null;
   setTargets: (params: {
     sliders: number[];
     resultValue: number;
@@ -207,6 +238,270 @@ interface RigNode {
   explode: THREE.Vector3;
   mats: THREE.MeshStandardMaterial[];
   meshes: THREE.Mesh[];
+}
+
+// Decimal markers (part 10046): five on the carriage (merged into
+// carriage_core in the asset) sliding in the groove inside the dial
+// ring (r17.4-20.4, z78.1-81.1, initial angles -57.5..-12.5deg in
+// 11.25deg steps), three on the body (decimal_markers node) in the
+// lower ring groove (r23.2-26.2, z13.4-16.4, initial angles
+// -180/-135/-90deg). Each marker is four (carriage) or three (body)
+// disjoint solids in the tessellation; all markers in a system are
+// identical, so the one that looks chipped in screenshots is just
+// occluded by the groove wall. The groove is closed by a screw the
+// markers cannot pass: carriage screw 2118 at 145deg (r16.1-18.5,
+// z78.9-81.3, overlapping the marker base), body screw 2118 at
+// 72deg (r23.7-26.4, z12.3-14.9). gap/margin are centre-to-centre
+// angular distances from the measured base widths (carriage base
+// spans +-4.1deg, screw +-4.2deg; body base +-3.1deg, screw
+// +-3.0deg), so markers touch base-to-base and stop against the
+// screw without overlapping it. No digit snap: the user asked for
+// free movement along the groove.
+export type MarkerSystem = 'carriage' | 'body';
+interface MarkerSystemDef {
+  node: string;
+  expected: number;
+  barrierDeg: number;
+  gapDeg: number;
+  marginDeg: number;
+  proxyRadiusMm: number;
+  /** Component centroid (node-local mm) belonging to a marker. */
+  isMarkerComponent: (r: number, z: number) => boolean;
+}
+const MARKER_SYSTEMS: Record<MarkerSystem, MarkerSystemDef> = {
+  carriage: {
+    node: 'carriage_core',
+    expected: 5,
+    barrierDeg: 145,
+    gapDeg: 8.2,
+    marginDeg: 8.3,
+    proxyRadiusMm: 1.9,
+    // Marker solids sit above the dial ring; the detent balls
+    // (r14.5, z76.6), spider spring (r<=15) and dial shafts
+    // (z73.5) sharing the node all fall outside this band.
+    isMarkerComponent: (r, z) => r > 17 && z > 77,
+  },
+  body: {
+    node: 'decimal_markers',
+    expected: 3,
+    barrierDeg: 72,
+    gapDeg: 6.3,
+    marginDeg: 6.2,
+    proxyRadiusMm: 2.3,
+    isMarkerComponent: () => true,
+  },
+};
+
+interface ExtractedMarker {
+  group: THREE.Group;
+  /** Initial angle, unwrapped into (barrier, barrier + 360). */
+  initialAngle: number;
+  proxy: THREE.Mesh;
+  meshes: THREE.Mesh[];
+}
+
+/**
+ * Split the decimal markers out of a node's merged meshes into one
+ * group per marker (rotating about the model axis), so they can
+ * slide along their groove without regenerating the asset. Works
+ * for the detail and lite models, which share the node tree and
+ * marker placement. Returns null (leaving the node untouched) if
+ * the expected number of markers is not found.
+ */
+function extractMarkers(
+  system: MarkerSystem,
+  node: RigNode,
+  geometries: THREE.BufferGeometry[],
+  materials: THREE.Material[],
+): ExtractedMarker[] | null {
+  const def = MARKER_SYSTEMS[system];
+  node.obj.updateWorldMatrix(true, true);
+  const nodeWorldInv = new THREE.Matrix4().copy(node.obj.matrixWorld).invert();
+
+  interface Component {
+    mesh: THREE.Mesh;
+    /** Triangle vertex indices into the source geometry. */
+    tris: number[];
+    /** Triangle ordinals into the source index (for removal). */
+    triOrdinals: number[];
+    angle: number;
+    verts: number;
+    knob: THREE.Vector3;
+  }
+  const components: Component[] = [];
+  const rel = new THREE.Matrix4();
+  const normalMat = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+
+  for (const mesh of node.meshes) {
+    const pos = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.getIndex();
+    if (!pos || !index) continue;
+    rel.multiplyMatrices(nodeWorldInv, mesh.matrixWorld);
+    // Connected components by shared vertices.
+    const parent = new Int32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) parent[i] = i;
+    const find = (x: number): number => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    for (let i = 0; i < index.count; i += 3) {
+      const a = find(index.getX(i));
+      const b = find(index.getX(i + 1));
+      const c = find(index.getX(i + 2));
+      if (a !== b) parent[a] = b;
+      if (b !== c) parent[b] = c;
+    }
+    const byRoot = new Map<number, { tris: number[]; ordinals: number[] }>();
+    for (let i = 0; i < index.count; i += 3) {
+      const root = find(index.getX(i));
+      if (!byRoot.has(root)) byRoot.set(root, { tris: [], ordinals: [] });
+      const entry = byRoot.get(root)!;
+      entry.tris.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+      entry.ordinals.push(i / 3);
+    }
+    for (const { tris, ordinals } of byRoot.values()) {
+      const seen = new Set(tris);
+      const centroid = new THREE.Vector3();
+      seen.forEach((i) => {
+        v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+        centroid.add(v);
+      });
+      centroid.divideScalar(seen.size);
+      const r = Math.hypot(centroid.x, centroid.y);
+      if (!def.isMarkerComponent(r, centroid.z)) continue;
+      components.push({
+        mesh,
+        tris,
+        triOrdinals: ordinals,
+        angle: Math.atan2(centroid.y, centroid.x) * 180 / Math.PI,
+        verts: seen.size,
+        knob: centroid,
+      });
+    }
+  }
+
+  // Cluster sub-solids by angle (they share the marker's angle to
+  // within a fraction of a degree; neighbours are >=11deg away).
+  components.sort((a, b) => a.angle - b.angle);
+  const clusters: Component[][] = [];
+  for (const comp of components) {
+    const last = clusters[clusters.length - 1];
+    if (last && comp.angle - last[0].angle < 2) last.push(comp);
+    else clusters.push([comp]);
+  }
+  // A marker sitting on the +-180deg seam has sub-solids on both
+  // sides of it; merge the first and last clusters in that case.
+  if (clusters.length > 1) {
+    const first = clusters[0][0].angle;
+    const lastAngle = clusters[clusters.length - 1][0].angle;
+    if (first + 360 - lastAngle < 2) {
+      clusters[clusters.length - 1].push(...clusters.shift()!);
+    }
+  }
+  if (clusters.length !== def.expected) {
+    console.warn(
+      `[curta] ${system} decimal markers: expected ${def.expected}, ` +
+      `found ${clusters.length}; leaving them fixed`,
+    );
+    return null;
+  }
+
+  // Remove the extracted triangles from their source meshes.
+  const removedByMesh = new Map<THREE.Mesh, Set<number>>();
+  for (const comp of components) {
+    if (!removedByMesh.has(comp.mesh)) removedByMesh.set(comp.mesh, new Set());
+    const removed = removedByMesh.get(comp.mesh)!;
+    comp.triOrdinals.forEach((o) => removed.add(o));
+  }
+  for (const [mesh, removed] of removedByMesh) {
+    const index = mesh.geometry.getIndex()!;
+    const kept: number[] = [];
+    for (let i = 0; i < index.count; i += 3) {
+      if (removed.has(i / 3)) continue;
+      kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+    }
+    if (kept.length === 0) {
+      mesh.removeFromParent();
+      node.meshes = node.meshes.filter((m) => m !== mesh);
+    } else {
+      mesh.geometry.setIndex(kept);
+    }
+  }
+
+  const markers: ExtractedMarker[] = clusters.map((cluster) => {
+    const group = new THREE.Group();
+    const meshes: THREE.Mesh[] = [];
+    // One geometry per source mesh (markers share one material, but
+    // keep the split general).
+    const byMesh = new Map<THREE.Mesh, Component[]>();
+    cluster.forEach((comp) => {
+      if (!byMesh.has(comp.mesh)) byMesh.set(comp.mesh, []);
+      byMesh.get(comp.mesh)!.push(comp);
+    });
+    byMesh.forEach((comps, srcMesh) => {
+      rel.multiplyMatrices(nodeWorldInv, srcMesh.matrixWorld);
+      normalMat.getNormalMatrix(rel);
+      const srcPos = srcMesh.geometry.getAttribute('position');
+      const srcNormal = srcMesh.geometry.getAttribute('normal');
+      const positions: number[] = [];
+      const normals: number[] = [];
+      const remap = new Map<number, number>();
+      const pushVertex = (i: number): number => {
+        let mapped = remap.get(i);
+        if (mapped === undefined) {
+          v.fromBufferAttribute(srcPos, i).applyMatrix4(rel);
+          positions.push(v.x, v.y, v.z);
+          if (srcNormal) {
+            v.fromBufferAttribute(srcNormal, i).applyMatrix3(normalMat).normalize();
+            normals.push(v.x, v.y, v.z);
+          }
+          mapped = remap.size;
+          remap.set(i, mapped);
+        }
+        return mapped;
+      };
+      const indices: number[] = [];
+      comps.forEach((comp) => comp.tris.forEach((i) => indices.push(pushVertex(i))));
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      if (srcNormal) {
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      }
+      geo.setIndex(indices);
+      geometries.push(geo);
+      const mesh = new THREE.Mesh(geo, srcMesh.material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      meshes.push(mesh);
+    });
+    // Invisible grab proxy around the knob (largest sub-solid):
+    // the knob itself is ~1.8mm wide, a small touch target, and
+    // neighbouring carriage markers are only ~3.9mm apart, so the
+    // proxy stays narrower than that spacing.
+    const knob = cluster.reduce((a, b) => (b.verts > a.verts ? b : a)).knob;
+    const proxyGeo = new THREE.SphereGeometry(def.proxyRadiusMm, 12, 8);
+    geometries.push(proxyGeo);
+    const proxyMat = new THREE.MeshBasicMaterial({
+      transparent: true, opacity: 0, depthWrite: false, colorWrite: false,
+    });
+    materials.push(proxyMat as unknown as THREE.MeshStandardMaterial);
+    const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+    proxy.position.copy(knob);
+    group.add(proxy);
+    node.obj.add(group);
+    const rawAngle = cluster.reduce((a, b) => (b.verts > a.verts ? b : a)).angle;
+    const initialAngle =
+      def.barrierDeg +
+      (((rawAngle - def.barrierDeg) % 360) + 360) % 360;
+    return { group, initialAngle, proxy, meshes };
+  });
+  markers.sort((a, b) => a.initialAngle - b.initialAngle);
+  return markers;
 }
 
 
@@ -698,6 +993,22 @@ export function buildStepCurtaModel(
   const textures: THREE.Texture[] = [];
   let liteResourceCount: { geometries: number; materials: number; textures: number } | null = null;
   let detentDeforms: DetentDeform[] = [];
+  // Decimal-marker angles (deg, unwrapped past the groove screw).
+  // Kept at rig level so positions survive the lite -> detail swap;
+  // the extracted groups are rebuilt per model.
+  const markerAngles: Record<MarkerSystem, number[]> = {
+    carriage: [],
+    body: [],
+  };
+  let markerGroups: Record<MarkerSystem, ExtractedMarker[]> = {
+    carriage: [],
+    body: [],
+  };
+  let markerDrag: {
+    system: MarkerSystem;
+    index: number;
+    startAngles: number[];
+  } | null = null;
 
   const setup = (
     scene: THREE.Group,
@@ -809,7 +1120,63 @@ export function buildStepCurtaModel(
       addSemanticMeshes(['reverse_lever'], { interactType: 'reverse' });
       for (let i = 0; i < SLIDER_COUNT; i++) {
         addSemanticMeshes([`lever_${i}`], { interactType: 'slider', sliderIndex: i });
+        // Invisible grab proxy around the knob: the knob itself is
+        // only ~4.4mm wide tangentially, a small touch target.
+        // Adjacent levers sit 20deg apart (arc ~8mm at the knob
+        // radius), so a 6.4mm-diameter cylinder centred on the knob
+        // (radial offset +3.5mm from the pivot, z36-46 at digit 0)
+        // widens the target without reaching the neighbouring
+        // lever. It is a lever-node child, so it follows the
+        // lever's travel and explode offset.
+        const pivot = MANIFEST.nodes[`lever_${i}`].pivot;
+        const radial = Math.hypot(pivot[0], pivot[1]) || 1;
+        const proxyGeo = new THREE.CylinderGeometry(3.2, 3.2, 12, 12);
+        proxyGeo.rotateX(Math.PI / 2); // cylinder axis Y -> model Z
+        geometries.push(proxyGeo);
+        const proxyMat = new THREE.MeshBasicMaterial({
+          transparent: true, opacity: 0, depthWrite: false, colorWrite: false,
+        });
+        materials.push(proxyMat as unknown as THREE.MeshStandardMaterial);
+        const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+        proxy.position.set(
+          (pivot[0] / radial) * 3.5,
+          (pivot[1] / radial) * 3.5,
+          41,
+        );
+        proxy.userData = { interactType: 'slider', sliderIndex: i };
+        result.get(`lever_${i}`)!.obj.add(proxy);
+        semanticInteractables.push(proxy);
       }
+
+      // Decimal markers: split out of their merged nodes so each
+      // one can slide along its groove (see MARKER_SYSTEMS). The
+      // carriage markers ride carriage_core, so carriage rotation
+      // and lift carry them; the body markers ride decimal_markers
+      // (whose explode offset moves them with the shell band).
+      const nextMarkerGroups: Record<MarkerSystem, ExtractedMarker[]> = {
+        carriage: [],
+        body: [],
+      };
+      (Object.keys(MARKER_SYSTEMS) as MarkerSystem[]).forEach((system) => {
+        const def = MARKER_SYSTEMS[system];
+        const extracted = extractMarkers(
+          system, result.get(def.node)!, geometries, materials,
+        );
+        nextMarkerGroups[system] = extracted ?? [];
+        if (!extracted) return;
+        if (markerAngles[system].length !== extracted.length) {
+          markerAngles[system] = extracted.map((m) => m.initialAngle);
+        }
+        extracted.forEach((marker, index) => {
+          const data = { interactType: 'marker', markerSystem: system, markerIndex: index };
+          marker.proxy.userData = data;
+          semanticInteractables.push(marker.proxy);
+          marker.meshes.forEach((mesh) => {
+            mesh.userData = data;
+            semanticInteractables.push(mesh);
+          });
+        });
+      });
 
       if (smoothLite) addLiteShells(result, geometries, materials, textures);
       // rev2b STEP slot walls hide the neighbouring digit on their own
@@ -819,6 +1186,7 @@ export function buildStepCurtaModel(
       addPrintedMarkings(result, geometries, materials, textures, smoothLite);
       detentDeforms = collectDetentDeforms(result);
       root.add(model);
+      markerGroups = nextMarkerGroups;
       interactables.length = 0;
       interactables.push(...semanticInteractables);
       return { nodes: result, model };
@@ -975,6 +1343,10 @@ export function buildStepCurtaModel(
     counter: ClearDragDigit[];
   }
   let clearDrag: ClearDrag | null = null;
+  // Direct setting-lever drag: continuous value while held; the
+  // App state only ever holds the rounded detent, so the rig owns
+  // the fractional position until the release snap.
+  let sliderDrag: { index: number; start: number; value: number } | null = null;
   let planSeq = 0;
   const crankSeqs: number[] = [];
   let activeClear: ClearPlan | null = null;
@@ -1329,6 +1701,116 @@ export function buildStepCurtaModel(
     clearDrag = null;
   };
 
+  const beginSliderDrag: CurtaModelRig['beginSliderDrag'] = (index, startValue) => {
+    if (!nodes || sliderDrag || clearDrag || markerDrag) return false;
+    if (index < 0 || index >= SLIDER_COUNT) return false;
+    const start = THREE.MathUtils.clamp(Math.round(startValue), 0, 9);
+    sliderDrag = { index, start, value: start };
+    return true;
+  };
+
+  const dragSliderTo: CurtaModelRig['dragSliderTo'] = (value) => {
+    if (!sliderDrag) return;
+    sliderDrag.value = THREE.MathUtils.clamp(value, 0, 9);
+  };
+
+  const endSliderDrag: CurtaModelRig['endSliderDrag'] = () => {
+    if (!sliderDrag) return null;
+    const snapped = THREE.MathUtils.clamp(Math.round(sliderDrag.value), 0, 9);
+    // Aim the damping at the detent right away so the lever snaps
+    // there even before the App state round-trips through
+    // setTargets.
+    targetSliders[sliderDrag.index] = snapped;
+    sliderDrag = null;
+    return snapped;
+  };
+
+  const cancelSliderDrag: CurtaModelRig['cancelSliderDrag'] = () => {
+    if (!sliderDrag) return null;
+    const { index, start } = sliderDrag;
+    targetSliders[index] = start;
+    sliderDrag = null;
+    return start;
+  };
+
+  const beginMarkerDrag: CurtaModelRig['beginMarkerDrag'] = (system, index) => {
+    if (!nodes || markerDrag || sliderDrag || clearDrag) return false;
+    // Exploded, the body markers sit offset from their groove (and
+    // the carriage shell lifts away), so sliding makes no sense.
+    if (currentExploded > 0.05 || targetExploded > 0.05) return false;
+    if (index < 0 || index >= markerAngles[system].length) return false;
+    markerDrag = { system, index, startAngles: markerAngles[system].slice() };
+    return true;
+  };
+
+  const dragMarkerBy: CurtaModelRig['dragMarkerBy'] = (deltaDeg) => {
+    if (!markerDrag) return;
+    const { system, index, startAngles } = markerDrag;
+    const def = MARKER_SYSTEMS[system];
+    const lo = def.barrierDeg + def.marginDeg;
+    const hi = def.barrierDeg + 360 - def.marginDeg;
+    const pos = markerAngles[system].slice();
+    pos[index] = startAngles[index] + deltaDeg;
+    // Push neighbours ahead of the dragged marker, then compress
+    // the pushed cluster against the screw at either end. Order
+    // never changes and markers never overlap.
+    for (let j = index + 1; j < pos.length; j++) {
+      pos[j] = Math.max(pos[j], pos[j - 1] + def.gapDeg);
+    }
+    for (let j = index - 1; j >= 0; j--) {
+      pos[j] = Math.min(pos[j], pos[j + 1] - def.gapDeg);
+    }
+    if (pos[pos.length - 1] > hi) {
+      pos[pos.length - 1] = hi;
+      for (let j = pos.length - 2; j >= 0; j--) {
+        pos[j] = Math.min(pos[j], pos[j + 1] - def.gapDeg);
+      }
+    }
+    if (pos[0] < lo) {
+      pos[0] = lo;
+      for (let j = 1; j < pos.length; j++) {
+        pos[j] = Math.max(pos[j], pos[j - 1] + def.gapDeg);
+      }
+    }
+    markerAngles[system] = pos;
+  };
+
+  const endMarkerDrag: CurtaModelRig['endMarkerDrag'] = () => {
+    markerDrag = null;
+  };
+
+  const cancelMarkerDrag: CurtaModelRig['cancelMarkerDrag'] = () => {
+    if (!markerDrag) return;
+    markerAngles[markerDrag.system] = markerDrag.startAngles;
+    markerDrag = null;
+  };
+
+  const markerPointerAngle: CurtaModelRig['markerPointerAngle'] = (
+    system,
+    worldPoint,
+  ) => {
+    const node = nodes?.get(MARKER_SYSTEMS[system].node);
+    if (!node) return null;
+    node.obj.updateWorldMatrix(true, false);
+    const local = node.obj.worldToLocal(worldPoint.clone());
+    return Math.atan2(local.y, local.x) / DEG;
+  };
+
+  const getMarkerAngles: CurtaModelRig['getMarkerAngles'] = () => ({
+    carriage: markerAngles.carriage.slice(),
+    body: markerAngles.body.slice(),
+  });
+
+  const markerWorldPosition: CurtaModelRig['markerWorldPosition'] = (
+    system,
+    index,
+  ) => {
+    const marker = markerGroups[system][index];
+    if (!marker) return null;
+    marker.proxy.updateWorldMatrix(true, false);
+    return marker.proxy.getWorldPosition(new THREE.Vector3());
+  };
+
   const clearPointerAngle: CurtaModelRig['clearPointerAngle'] = (worldPoint) => {
     const lever = nodes?.get('clear_lever');
     if (!lever?.obj.parent) return null;
@@ -1355,6 +1837,13 @@ export function buildStepCurtaModel(
     const n = (name: string) => nodes!.get(name)!;
 
     for (let i = 0; i < SLIDER_COUNT; i++) {
+      if (sliderDrag && sliderDrag.index === i) {
+        // Held by hand: follow the pointer exactly (fractional
+        // detent positions included) instead of damping.
+        currentSliders[i] = sliderDrag.value;
+        moving = true;
+        continue;
+      }
       currentSliders[i] = THREE.MathUtils.damp(currentSliders[i], targetSliders[i], 16, safeDt);
       if (Math.abs(currentSliders[i] - targetSliders[i]) > 0.004) moving = true;
     }
@@ -1605,6 +2094,19 @@ export function buildStepCurtaModel(
     n('clear_lever').obj.rotation.z =
       (clearLeverAngle - CLEAR.geometryRest) * DEG;
 
+    // Decimal markers slide along their groove: rotate each
+    // extracted group about the axis by its offset from the
+    // modelled position. The groups ride carriage_core /
+    // decimal_markers, so carriage rotation, lift and explode
+    // offsets carry them along.
+    (Object.keys(MARKER_SYSTEMS) as MarkerSystem[]).forEach((system) => {
+      markerGroups[system].forEach((marker, i) => {
+        marker.group.rotation.z =
+          (markerAngles[system][i] - marker.initialAngle) * DEG;
+      });
+    });
+    if (markerDrag) moving = true;
+
     // Sliders: lever + setting gear translate, register drum rotates.
     // Travel 2.0mm/digit (was 2.55, user report 2026-12-30: at 8/9
     // the knob fell below the slot). Measured on the model: knob
@@ -1720,5 +2222,5 @@ export function buildStepCurtaModel(
     materials.forEach((m) => m.dispose());
   };
 
-  return { root, interactables, triggerCrank, triggerClear, beginClearDrag, dragClearBy, endClearDrag, cancelClearDrag, clearPointerAngle, setTargets, update, dispose };
+  return { root, interactables, triggerCrank, triggerClear, beginClearDrag, dragClearBy, endClearDrag, cancelClearDrag, clearPointerAngle, beginSliderDrag, dragSliderTo, endSliderDrag, cancelSliderDrag, beginMarkerDrag, dragMarkerBy, endMarkerDrag, cancelMarkerDrag, markerPointerAngle, getMarkerAngles, markerWorldPosition, setTargets, update, dispose };
 }

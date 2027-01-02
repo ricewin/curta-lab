@@ -5,7 +5,6 @@ import {
   ChevronRight,
   ChevronUp,
   ArrowUpDown,
-  RotateCcw,
   RotateCw,
   Trash2,
   Camera,
@@ -388,11 +387,7 @@ export function CalculatorDock({
               title={clearLocked ? lockTitle : 'クリアレバー'}
               className="flex min-h-[48px] w-10 shrink-0 flex-col min-[400px]:w-11 items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100"
             >
-              {clearMenuOpen ? (
-                <RotateCcw className="h-4 w-4 text-[#d4a24c]" />
-              ) : (
-                <Trash2 className="h-4 w-4" />
-              )}
+              <Trash2 className={`h-4 w-4 ${clearMenuOpen ? 'text-[#d4a24c]' : ''}`} />
               <span className="mt-0.5 text-[9px] leading-none">消去</span>
             </button>
           </div>

@@ -3,7 +3,7 @@ import { CalculatorDock } from './components/CalculatorDock';
 import { CurtaViewport } from './components/CurtaViewport';
 import { LearningSheet } from './components/LearningSheet';
 import { ModeHeader } from './components/ModeHeader';
-import { CHALLENGES } from './data/lessons';
+import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from './data/lessons';
 import { CurtaAudio } from './engine/curtaAudio';
 import {
   MAX_CARRIAGE,
@@ -19,6 +19,7 @@ import type {
   CrankEvent,
   CurtaState,
   HighlightPart,
+  LearnTab,
   LessonItem,
   ViewStyle,
 } from './types/curta';
@@ -71,7 +72,15 @@ export default function App() {
   const [mechanismOps, setMechanismOps] = useState<MechanismOp[]>([]);
   const [carriageUntil, setCarriageUntil] = useState(0);
   const [clearDragging, setClearDragging] = useState(false);
+  const [sliderDragging, setSliderDragging] = useState(false);
+  const [markerDragging, setMarkerDragging] = useState(false);
 
+  // Learning sub-tab and selections are kept here, not in LearningSheet,
+  // so returning from free calculation restores the last open tab
+  // (the sheet unmounts while calc mode is shown).
+  const [learnTab, setLearnTab] = useState<LearnTab>('mechanism');
+  const [learnHistoryIdx, setLearnHistoryIdx] = useState(0);
+  const [learnLessonIdx, setLearnLessonIdx] = useState(0);
   const [activeChallengeId, setActiveChallengeId] = useState(CHALLENGES[0].id);
   const [solvedChallenges, setSolvedChallenges] = useState<string[]>([]);
 
@@ -84,6 +93,11 @@ export default function App() {
   const opsRef = useRef<MechanismOp[]>([]);
   const carriageUntilRef = useRef(0);
   const clearDraggingRef = useRef(false);
+  const sliderDraggingRef = useRef(false);
+  const markerDraggingRef = useRef(false);
+  /** Last detent value reported during a setting-lever drag, so
+   * the release/cancel handlers only click when it changes. */
+  const sliderDragValueRef = useRef(0);
   const demoRunningRef = useRef(false);
   const interlockTimerRef = useRef<number | null>(null);
 
@@ -159,7 +173,10 @@ export default function App() {
     const crankInFlight = live.filter((op) => op.kind === 'crank').length;
     const hasClear = live.some((op) => op.kind === 'clear');
     const demo = demoRunningRef.current;
-    const dragging = clearDraggingRef.current;
+    const dragging =
+      clearDraggingRef.current ||
+      sliderDraggingRef.current ||
+      markerDraggingRef.current;
     return {
       /** Sliders / subtract / reverse: locked by anything moving. */
       controls: demo || dragging || carriageMoving || live.length > 0,
@@ -225,7 +242,7 @@ export default function App() {
 
   const handleClearSliders = useCallback(() => {
     if (lockState().controls) return;
-    audioRef.current?.playClearSweep();
+    audioRef.current?.playSliderReset();
     setCurta((prev) => ({
       ...prev,
       sliders: [0, 0, 0, 0, 0, 0, 0, 0],
@@ -407,6 +424,62 @@ export default function App() {
     [lockState],
   );
 
+  // Direct setting-lever drag (3D): the viewport/rig own the
+  // fractional position; App state tracks the rounded detent so
+  // the dock display stays in sync while dragging. While held,
+  // sliderDragging locks every other control (see lockState).
+  const handleSliderDragStart = useCallback((_index: number, value: number) => {
+    sliderDraggingRef.current = true;
+    setSliderDragging(true);
+    sliderDragValueRef.current = value;
+  }, []);
+
+  const handleSliderDrag = useCallback(
+    (index: number, value: number) => {
+      sliderDragValueRef.current = value;
+      changeSliderInternal(index, value);
+    },
+    [changeSliderInternal],
+  );
+
+  const handleSliderDragEnd = useCallback(
+    (index: number, value: number) => {
+      sliderDraggingRef.current = false;
+      setSliderDragging(false);
+      if (value !== sliderDragValueRef.current) {
+        sliderDragValueRef.current = value;
+        changeSliderInternal(index, value);
+      }
+    },
+    [changeSliderInternal],
+  );
+
+  const handleSliderDragCancel = useCallback(
+    (index: number, value: number) => {
+      sliderDraggingRef.current = false;
+      setSliderDragging(false);
+      if (value !== sliderDragValueRef.current) {
+        sliderDragValueRef.current = value;
+        changeSliderInternal(index, value);
+      }
+    },
+    [changeSliderInternal],
+  );
+
+  // Decimal-marker drag: markers are not part of the mechanism,
+  // so grabbing one is allowed while it runs (even during a demo);
+  // while held, markerDragging locks the other controls so a
+  // second finger cannot start a crank/clear/slider operation.
+  const handleMarkerDragStart = useCallback(() => {
+    markerDraggingRef.current = true;
+    setMarkerDragging(true);
+  }, []);
+
+  const handleMarkerDragEnd = useCallback(() => {
+    markerDraggingRef.current = false;
+    setMarkerDragging(false);
+  }, []);
+
   const handleModeChange = useCallback(
     (nextMode: AppMode) => {
       clearPendingDemos();
@@ -415,14 +488,31 @@ export default function App() {
       if (nextMode === 'calc') {
         setHighlight('none');
       } else {
-        setViewStyle('xray');
-        setCutaway(0.88);
-        setExploded(0.12);
-        setHighlight('drum');
-        triggerCamera('drum');
+        // Focus the scene for the restored sub-tab/selection, matching
+        // what picking that tab in LearningSheet would do.
+        const historyHighlight: HighlightPart =
+          learnHistoryIdx === 1 ? 'drum' : learnHistoryIdx === 3 ? 'carriage' : 'none';
+        const focus =
+          learnTab === 'history'
+            ? { ...HISTORY_TIMELINE[learnHistoryIdx], highlight: historyHighlight }
+            : learnTab === 'mechanism'
+              ? MECHANISM_LESSONS[learnLessonIdx]
+              : {
+                  cameraPreset: 'hero' as CameraPreset,
+                  cutaway: 0.25,
+                  exploded: 0,
+                  highlight: 'none' as HighlightPart,
+                };
+        setCutaway(focus.cutaway);
+        setExploded(focus.exploded);
+        setHighlight(focus.highlight);
+        setViewStyle(
+          focus.exploded > 0.3 ? 'exploded' : focus.cutaway > 0.2 ? 'xray' : 'solid',
+        );
+        triggerCamera(focus.cameraPreset);
       }
     },
-    [clearPendingDemos, triggerCamera],
+    [clearPendingDemos, triggerCamera, learnTab, learnHistoryIdx, learnLessonIdx],
   );
 
   const handleFocusScene = useCallback(
@@ -593,18 +683,32 @@ export default function App() {
   const crankInFlight = liveOps.filter((op) => op.kind === 'crank').length;
   const carriageMoving = carriageUntil !== 0;
   const controlsLocked =
-    isDemoRunning || clearDragging || carriageMoving || liveOps.length > 0;
+    isDemoRunning ||
+    clearDragging ||
+    sliderDragging ||
+    markerDragging ||
+    carriageMoving ||
+    liveOps.length > 0;
   const crankLocked =
     isDemoRunning ||
     clearDragging ||
+    sliderDragging ||
+    markerDragging ||
     carriageMoving ||
     crankInFlight >= MAX_CRANK_IN_FLIGHT;
   const clearLocked =
     isDemoRunning ||
     clearDragging ||
+    sliderDragging ||
+    markerDragging ||
     carriageMoving ||
     liveOps.some((op) => op.kind === 'clear');
-  const carriageLocked = isDemoRunning || clearDragging || liveOps.length > 0;
+  const carriageLocked =
+    isDemoRunning ||
+    clearDragging ||
+    sliderDragging ||
+    markerDragging ||
+    liveOps.length > 0;
   const clearDragLocked = isDemoRunning || carriageMoving || liveOps.length > 0;
 
   return (
@@ -629,6 +733,14 @@ export default function App() {
         onClearDragEnd={handleClearDragEnd}
         onMechanismSettled={handleMechanismSettled}
         onTapSlider={handleTapSlider}
+        sliderDragLocked={controlsLocked}
+        onSliderDragStart={handleSliderDragStart}
+        onSliderDrag={handleSliderDrag}
+        onSliderDragEnd={handleSliderDragEnd}
+        onSliderDragCancel={handleSliderDragCancel}
+        onMarkerDragStart={handleMarkerDragStart}
+        onMarkerDragEnd={handleMarkerDragEnd}
+        onMarkerDragCancel={handleMarkerDragEnd}
       />
 
       {/* Top compact mode bar & authentic dual register window */}
@@ -649,7 +761,7 @@ export default function App() {
       {dockCollapsed && (
         <div className="pointer-events-none fixed inset-x-0 bottom-14 z-10 flex justify-center">
           <span className="text-[11px] text-[#a8a298]/80">
-            ドラッグで回転 · ハンドルをタップで計算 · クリアレバーを回すと消去
+            ドラッグで回転 · セットレバーと小数点マーカーをドラッグ · ハンドルをタップで計算 · クリアレバーを回すと消去
           </span>
         </div>
       )}
@@ -699,6 +811,12 @@ export default function App() {
         />
       ) : (
         <LearningSheet
+          tab={learnTab}
+          onTabChange={setLearnTab}
+          historyIdx={learnHistoryIdx}
+          onHistoryIdxChange={setLearnHistoryIdx}
+          lessonIdx={learnLessonIdx}
+          onLessonIdxChange={setLearnLessonIdx}
           resultValue={curta.resultValue}
           isDemoRunning={isDemoRunning}
           collapsed={dockCollapsed}

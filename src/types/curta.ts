@@ -1,5 +1,8 @@
 export type AppMode = 'calc' | 'learn';
 
+/** Learning-mode sub-tab (歴史 / 仕組み・実演 / 実践課題). */
+export type LearnTab = 'history' | 'mechanism' | 'challenge';
+
 export type ViewStyle = 'solid' | 'xray' | 'exploded';
 
 export type CameraPreset =

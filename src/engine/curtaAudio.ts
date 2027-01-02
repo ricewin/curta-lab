@@ -117,6 +117,26 @@ export class CurtaAudio {
     this.playBrassBody(ctx, now, 620 * pitchScale, 260, 0.08, 0.032);
   }
 
+  /**
+   * All eight setting levers snapping back to 0 at once: a short, dense
+   * descending "kasha" of detent clicks ending in a soft body thock.
+   * Deliberately unlike the clearing sweep, which is a longer rising
+   * ratchet run (~0.4s) ending in a high chink.
+   */
+  public playSliderReset(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const leverCount = 8;
+    for (let i = 0; i < leverCount; i++) {
+      const t = now + i * 0.009;
+      this.playMetallicClick(ctx, t, 3200 - i * 110, 0.15, 0.018, 6.5);
+    }
+    const endT = now + leverCount * 0.009 + 0.012;
+    this.playMetallicClick(ctx, endT, 1750, 0.2, 0.026, 4.5);
+    this.playBrassBody(ctx, endT, 520, 210, 0.12, 0.05);
+  }
+
   /** Heavy collar clunk when lifting/dropping the crank between + and - */
   public playCrankLift(lifted: boolean): void {
     const ctx = this.ensureContext();
