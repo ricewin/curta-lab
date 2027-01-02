@@ -41,17 +41,20 @@ function isLocale(value: string | null): value is Locale {
 
 /** Initial language: ?lang= > saved choice > browser language > ja. */
 function detectLocale(): Locale {
+  const fromUrl = new URLSearchParams(window.location.search).get('lang');
+  if (isLocale(fromUrl)) return fromUrl;
+
+  let saved: string | null = null;
   try {
-    const fromUrl = new URLSearchParams(window.location.search).get('lang');
-    if (isLocale(fromUrl)) return fromUrl;
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (isLocale(saved)) return saved;
-    const browser = window.navigator.language ?? '';
-    if (browser.toLowerCase().startsWith('ja')) return 'ja';
-    if (browser) return 'en';
+    saved = window.localStorage.getItem(STORAGE_KEY);
   } catch {
-    // localStorage may be unavailable (private mode etc.); fall through.
+    // localStorage may be unavailable (private mode etc.); continue detection.
   }
+  if (isLocale(saved)) return saved;
+
+  const browser = window.navigator.language ?? '';
+  if (browser.toLowerCase().startsWith('ja')) return 'ja';
+  if (browser) return 'en';
   return DEFAULT_LOCALE;
 }
 

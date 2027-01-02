@@ -36,7 +36,7 @@ export function ModeHeader({
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-center px-3 pt-safe">
       {/* Top 1-row bar */}
-      <header className="pointer-events-auto flex w-full max-w-[920px] items-center justify-between gap-2 rounded-xl sm:gap-3 border border-white/10 bg-[#1a1c20]/95 px-2.5 py-1.5 shadow sm:px-3-[0_8px_24px_rgba(0,0,0,0.45)]">
+      <header className="pointer-events-auto flex w-full max-w-[920px] items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1a1c20]/95 px-2.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] sm:gap-3 sm:px-3">
         <span className="font-display whitespace-nowrap shrink-0 text-sm font-semibold sm:text-[15px] tracking-wide text-[#edeae3] sm:text-base">
           {t('header.title')}
         </span>
