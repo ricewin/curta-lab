@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildStepCurtaModel, type CurtaModelRig } from '../engine/curtaStepModel';
+import {
+  buildStepCurtaModel,
+  type CurtaModelRig,
+  type MarkerSystem,
+} from '../engine/curtaStepModel';
 import type {
   CameraPreset,
   ClearEvent,
@@ -72,6 +76,22 @@ export interface CurtaViewportProps {
   onMechanismSettled: () => void;
   onTapReverse: () => void;
   onTapSlider: (index: number) => void;
+  /** Safety interlock: setting-lever drag follows the same lock
+   * as the dock slider buttons (controlsLocked in App). */
+  sliderDragLocked: boolean;
+  onSliderDragStart: (index: number, value: number) => void;
+  /** Rounded detent crossed while dragging (panel sync). */
+  onSliderDrag: (index: number, value: number) => void;
+  /** Released: snapped detent value. */
+  onSliderDragEnd: (index: number, value: number) => void;
+  /** Cancelled: revert to the value the drag started from. */
+  onSliderDragCancel: (index: number, value: number) => void;
+  /** Decimal-marker drag: markers are not part of the mechanism,
+   * so grabbing one is not interlocked; while held, App locks the
+   * other controls like a setting-lever drag. */
+  onMarkerDragStart: () => void;
+  onMarkerDragEnd: () => void;
+  onMarkerDragCancel: () => void;
 }
 
 export function CurtaViewport({
@@ -93,6 +113,14 @@ export function CurtaViewport({
   onMechanismSettled,
   onTapReverse,
   onTapSlider,
+  sliderDragLocked,
+  onSliderDragStart,
+  onSliderDrag,
+  onSliderDragEnd,
+  onSliderDragCancel,
+  onMarkerDragStart,
+  onMarkerDragEnd,
+  onMarkerDragCancel,
 }: CurtaViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -108,6 +136,13 @@ export function CurtaViewport({
     onMechanismSettled,
     onTapReverse,
     onTapSlider,
+    onSliderDragStart,
+    onSliderDrag,
+    onSliderDragEnd,
+    onSliderDragCancel,
+    onMarkerDragStart,
+    onMarkerDragEnd,
+    onMarkerDragCancel,
   });
   callbacksRef.current = {
     onTapCrank,
@@ -119,9 +154,22 @@ export function CurtaViewport({
     onMechanismSettled,
     onTapReverse,
     onTapSlider,
+    onSliderDragStart,
+    onSliderDrag,
+    onSliderDragEnd,
+    onSliderDragCancel,
+    onMarkerDragStart,
+    onMarkerDragEnd,
+    onMarkerDragCancel,
   };
   const clearDragLockedRef = useRef(clearDragLocked);
   clearDragLockedRef.current = clearDragLocked;
+  const sliderDragLockedRef = useRef(sliderDragLocked);
+  sliderDragLockedRef.current = sliderDragLocked;
+  const slidersRef = useRef(state.sliders);
+  slidersRef.current = state.sliders;
+  const cutawayRef = useRef(cutaway);
+  cutawayRef.current = cutaway;
 
   const rigRef = useRef<CurtaModelRig | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
@@ -226,6 +274,34 @@ export function CurtaViewport({
     const rig = buildStepCurtaModel(() => requestRenderRef.current?.());
     rigRef.current = rig;
     scene.add(rig.root);
+    // ?debug=1 exposes marker angles/screen positions and the
+    // camera position for headless drag verification.
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      (window as unknown as Record<string, unknown>).__curtaDebug = {
+        markerAngles: () => rig.getMarkerAngles(),
+        markerScreenPos: (system: MarkerSystem, index: number) => {
+          const world = rig.markerWorldPosition(system, index);
+          if (!world) return null;
+          const rect = renderer.domElement.getBoundingClientRect();
+          const p = world.project(camera);
+          return {
+            x: rect.left + ((p.x + 1) / 2) * rect.width,
+            y: rect.top + ((1 - p.y) / 2) * rect.height,
+          };
+        },
+        axisScreenPos: (system: MarkerSystem, index: number) => {
+          const world = rig.markerWorldPosition(system, index);
+          if (!world) return null;
+          const rect = renderer.domElement.getBoundingClientRect();
+          const p = new THREE.Vector3(0, world.y, 0).project(camera);
+          return {
+            x: rect.left + ((p.x + 1) / 2) * rect.width,
+            y: rect.top + ((1 - p.y) / 2) * rect.height,
+          };
+        },
+        cameraPos: () => camera.position.toArray(),
+      };
+    }
 
     // Initial target sync
     rig.setTargets({
@@ -377,6 +453,15 @@ export function CurtaViewport({
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(rig.interactables, false);
+      // In xray view the shells are transparent, so a marker behind
+      // them should still be grabbable: prefer a marker hit over
+      // the shell/carriage hit in front of it.
+      if (cutawayRef.current > 0.5) {
+        const markerHit = hits.find(
+          (h) => h.object.userData.interactType === 'marker',
+        );
+        if (markerHit) return markerHit;
+      }
       return hits[0] ?? null;
     };
 
@@ -390,6 +475,28 @@ export function CurtaViewport({
       moved: boolean;
     }
     let clearDragState: ClearDragState | null = null;
+    interface SliderDragState {
+      pointerId: number;
+      index: number;
+      startX: number;
+      startY: number;
+      startValue: number;
+      /** Screen pixels per digit at the grab point (signed: dragging
+       * down-screen increases the value in normal views). */
+      pxPerDigit: number;
+      lastRounded: number;
+      moved: boolean;
+    }
+    let sliderDragState: SliderDragState | null = null;
+    interface MarkerDragState {
+      pointerId: number;
+      system: MarkerSystem;
+      index: number;
+      planeY: number;
+      lastAngle: number;
+      totalDelta: number;
+    }
+    let markerDragState: MarkerDragState | null = null;
     // Pointer whose lever grab was refused by the interlock: swallow
     // the whole gesture so it neither drags the lever nor orbits
     // the camera nor registers as a tap on release.
@@ -407,16 +514,133 @@ export function CurtaViewport({
       return rig.clearPointerAngle(dragPoint);
     };
 
-    // Capture phase: grabbing the lever must win over OrbitControls.
+    // Screen pixels one digit of lever travel (2.0mm) spans at the
+    // grab point, so the knob tracks the pointer 1:1. Floored at
+    // 10px/digit: on a phone the projected travel is ~8px/digit,
+    // too twitchy to land on a detent with a fingertip.
+    const sliderPxPerDigit = (hitPoint: THREE.Vector3): number => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const a = hitPoint.clone().project(camera);
+      // Lever travel is along world -Y (model -Z) as the value grows.
+      const b = hitPoint
+        .clone()
+        .add(new THREE.Vector3(0, -2.0 * (2.1 / 53), 0))
+        .project(camera);
+      const dy = (-(b.y - a.y) / 2) * rect.height;
+      if (!Number.isFinite(dy) || Math.abs(dy) < 10) {
+        return dy < 0 ? -10 : 10;
+      }
+      return dy;
+    };
+
+    const markerPointerAngle = (
+      e: PointerEvent,
+      system: MarkerSystem,
+      planeY: number,
+    ): number | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      dragPlane.set(new THREE.Vector3(0, 1, 0), -planeY);
+      if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return null;
+      return rig.markerPointerAngle(system, dragPoint);
+    };
+
+    // Capture phase: grabbing a lever must win over OrbitControls.
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
       downTime = performance.now();
-      if (clearDragState) return;
+      if (clearDragState || sliderDragState || markerDragState) return;
       const hit = pickPart(e);
-      const type = (hit?.object.userData as { interactType?: string })
-        ?.interactType;
-      if (!hit || type !== 'clear') return;
+      const data = hit?.object.userData as
+        | {
+            interactType?: string;
+            sliderIndex?: number;
+            markerSystem?: MarkerSystem;
+            markerIndex?: number;
+          }
+        | undefined;
+      if (
+        !hit ||
+        (data?.interactType !== 'clear' &&
+          data?.interactType !== 'slider' &&
+          data?.interactType !== 'marker')
+      ) {
+        return;
+      }
+      if (data.interactType === 'marker') {
+        const system = data.markerSystem;
+        const index = data.markerIndex;
+        const angle =
+          system !== undefined
+            ? markerPointerAngle(e, system, hit.point.y)
+            : null;
+        if (
+          system === undefined ||
+          typeof index !== 'number' ||
+          angle === null ||
+          !rig.beginMarkerDrag(system, index)
+        ) {
+          // Refused (exploded view): swallow like a locked lever.
+          swallowedPointerId = e.pointerId;
+          e.stopPropagation();
+          e.preventDefault();
+          return;
+        }
+        callbacksRef.current.onMarkerDragStart();
+        markerDragState = {
+          pointerId: e.pointerId,
+          system,
+          index,
+          planeY: hit.point.y,
+          lastAngle: angle,
+          totalDelta: 0,
+        };
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        renderer.domElement.style.cursor = 'grabbing';
+        e.stopPropagation();
+        e.preventDefault();
+        requestRender();
+        return;
+      }
+      if (data.interactType === 'slider') {
+        const index = data.sliderIndex;
+        const startValue =
+          typeof index === 'number' ? (slidersRef.current[index] ?? 0) : 0;
+        if (
+          typeof index !== 'number' ||
+          sliderDragLockedRef.current ||
+          !rig.beginSliderDrag(index, startValue)
+        ) {
+          // Interlock refused the grab: swallow the gesture like a
+          // refused clear-lever grab (no drag, no orbit, no tap).
+          swallowedPointerId = e.pointerId;
+          e.stopPropagation();
+          e.preventDefault();
+          return;
+        }
+        callbacksRef.current.onSliderDragStart(index, startValue);
+        sliderDragState = {
+          pointerId: e.pointerId,
+          index,
+          startX: e.clientX,
+          startY: e.clientY,
+          startValue,
+          pxPerDigit: sliderPxPerDigit(hit.point),
+          lastRounded: startValue,
+          moved: false,
+        };
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        renderer.domElement.style.cursor = 'grabbing';
+        e.stopPropagation();
+        e.preventDefault();
+        requestRender();
+        return;
+      }
       const angle = pointerAngle(e, hit.point.y);
       if (angle === null || clearDragLockedRef.current || !rig.beginClearDrag()) {
         swallowedPointerId = e.pointerId;
@@ -442,6 +666,64 @@ export function CurtaViewport({
       requestRender();
     };
 
+    const updateSliderDrag = (e: PointerEvent) => {
+      const drag = sliderDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) {
+        drag.moved = true;
+      }
+      if (!drag.moved) return;
+      const value = THREE.MathUtils.clamp(
+        drag.startValue + (e.clientY - drag.startY) / drag.pxPerDigit,
+        0,
+        9,
+      );
+      rig.dragSliderTo(value);
+      const rounded = Math.round(value);
+      if (rounded !== drag.lastRounded) {
+        drag.lastRounded = rounded;
+        callbacksRef.current.onSliderDrag(drag.index, rounded);
+      }
+    };
+
+    const finishSliderDrag = (e: PointerEvent) => {
+      const drag = sliderDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (e.type === 'pointerup') updateSliderDrag(e);
+      sliderDragState = null;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      if (!drag.moved) {
+        // Short tap without travel: keep the old behaviour, one
+        // step down (+1, wrapping 9 -> 0). A long stationary press
+        // is not a tap.
+        rig.cancelSliderDrag();
+        callbacksRef.current.onSliderDragCancel(drag.index, drag.startValue);
+        if (performance.now() - downTime <= 360) {
+          callbacksRef.current.onTapSlider(drag.index);
+        }
+      } else {
+        const snapped = rig.endSliderDrag();
+        if (snapped !== null) {
+          callbacksRef.current.onSliderDragEnd(drag.index, snapped);
+        } else {
+          callbacksRef.current.onSliderDragCancel(drag.index, drag.startValue);
+        }
+      }
+      requestRender();
+    };
+
+    const cancelSliderDrag = (e: PointerEvent) => {
+      const drag = sliderDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      sliderDragState = null;
+      const start = rig.cancelSliderDrag() ?? drag.startValue;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      callbacksRef.current.onSliderDragCancel(drag.index, start);
+      requestRender();
+    };
+
     const updateClearDrag = (e: PointerEvent) => {
       const drag = clearDragState;
       if (!drag || e.pointerId !== drag.pointerId) return;
@@ -460,7 +742,56 @@ export function CurtaViewport({
       rig.dragClearBy(drag.totalDelta);
     };
 
+    const updateMarkerDrag = (e: PointerEvent) => {
+      const drag = markerDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      const angle = markerPointerAngle(e, drag.system, drag.planeY);
+      if (angle === null) return;
+      let delta = angle - drag.lastAngle;
+      delta = ((delta + 540) % 360) - 180;
+      drag.lastAngle = angle;
+      drag.totalDelta += delta;
+      rig.dragMarkerBy(drag.totalDelta);
+    };
+
+    const finishMarkerDrag = (e: PointerEvent) => {
+      const drag = markerDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (e.type === 'pointerup') updateMarkerDrag(e);
+      markerDragState = null;
+      rig.endMarkerDrag();
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      callbacksRef.current.onMarkerDragEnd();
+      requestRender();
+    };
+
+    const cancelMarkerDrag = (e: PointerEvent) => {
+      const drag = markerDragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      markerDragState = null;
+      rig.cancelMarkerDrag();
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      callbacksRef.current.onMarkerDragCancel();
+      requestRender();
+    };
+
     const onPointerMove = (e: PointerEvent) => {
+      if (markerDragState && e.pointerId === markerDragState.pointerId) {
+        const events = e.getCoalescedEvents?.() ?? [];
+        if (events.length > 0) events.forEach(updateMarkerDrag);
+        else updateMarkerDrag(e);
+        requestRender();
+        return;
+      }
+      if (sliderDragState && e.pointerId === sliderDragState.pointerId) {
+        const events = e.getCoalescedEvents?.() ?? [];
+        if (events.length > 0) events.forEach(updateSliderDrag);
+        else updateSliderDrag(e);
+        requestRender();
+        return;
+      }
       if (!clearDragState || e.pointerId !== clearDragState.pointerId) return;
       // Fast flicks coalesce moves; replay every sub-event so the
       // angle delta never jumps far enough to wrap the wrong way.
@@ -501,6 +832,14 @@ export function CurtaViewport({
     };
 
     const cancelClearDrag = (e: PointerEvent) => {
+      if (markerDragState && e.pointerId === markerDragState.pointerId) {
+        cancelMarkerDrag(e);
+        return;
+      }
+      if (sliderDragState && e.pointerId === sliderDragState.pointerId) {
+        cancelSliderDrag(e);
+        return;
+      }
       const drag = clearDragState;
       if (!drag || e.pointerId !== drag.pointerId) return;
       clearDragState = null;
@@ -514,6 +853,14 @@ export function CurtaViewport({
     const onPointerUp = (e: PointerEvent) => {
       if (swallowedPointerId === e.pointerId) {
         swallowedPointerId = null;
+        return;
+      }
+      if (markerDragState) {
+        finishMarkerDrag(e);
+        return;
+      }
+      if (sliderDragState) {
+        finishSliderDrag(e);
         return;
       }
       if (clearDragState) {
