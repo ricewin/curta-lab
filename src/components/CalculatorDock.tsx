@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MAX_CARRIAGE, SLIDER_COUNT, slidersToValue } from '../engine/curtaMath';
 import type { ClearTarget, ViewStyle } from '../types/curta';
+import { useLanguage } from '../i18n';
 
 interface CalculatorDockProps {
   sliders: number[];
@@ -70,13 +71,14 @@ export function CalculatorDock({
   onChangeExploded,
   onResetCamera,
 }: CalculatorDockProps) {
+  const { t, formatNumber } = useLanguage();
   const [clearMenuOpen, setClearMenuOpen] = useState(false);
   // If a clear becomes locked while the menu is open (e.g. lever
   // grabbed in 3D), close it rather than offering a dead action.
   useEffect(() => {
     if (clearLocked) setClearMenuOpen(false);
   }, [clearLocked]);
-  const lockTitle = '動作中は安全機構で固定されています';
+  const lockTitle = t('dock.lockTitle');
 
   const inputValue = slidersToValue(sliders);
   const multiplier = 10 ** (carriagePos - 1);
@@ -93,12 +95,12 @@ export function CalculatorDock({
         {collapsed ? (
           <>
             <ChevronUp className="h-3.5 w-3.5 text-[#d4a24c]" />
-            <span>操作パネルを表示</span>
+            <span>{t('dock.showPanel')}</span>
           </>
         ) : (
           <>
             <ChevronDown className="h-3.5 w-3.5 text-[#d4a24c]" />
-            <span>パネルを隠す</span>
+            <span>{t('dock.hidePanel')}</span>
           </>
         )}
       </button>
@@ -117,7 +119,7 @@ export function CalculatorDock({
                 }}
                 className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10 disabled:opacity-40"
               >
-                結果レジスタを 0 に
+                {t('dock.clearResult')}
               </button>
               <button
                 type="button"
@@ -128,7 +130,7 @@ export function CalculatorDock({
                 }}
                 className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#edeae3] hover:bg-white/10 disabled:opacity-40"
               >
-                回転カウンタを 0 に
+                {t('dock.clearCounter')}
               </button>
               <button
                 type="button"
@@ -139,7 +141,7 @@ export function CalculatorDock({
                 }}
                 className="min-h-[40px] whitespace-nowrap rounded-lg px-3.5 text-left text-xs font-medium text-[#e07065] hover:bg-[#c24136]/20 disabled:opacity-40"
               >
-                すべてクリア
+                {t('dock.clearAll')}
               </button>
             </div>
           )}
@@ -149,9 +151,9 @@ export function CalculatorDock({
             <div className="flex items-center gap-0.5 rounded-lg bg-[#101114] p-0.5 border border-white/5">
               {(
                 [
-                  { id: 'solid', label: '外観' },
-                  { id: 'xray', label: '透視' },
-                  { id: 'exploded', label: '分解' },
+                  { id: 'solid', label: t('dock.viewSolid') },
+                  { id: 'xray', label: t('dock.viewXray') },
+                  { id: 'exploded', label: t('dock.viewExploded') },
                 ] as const
               ).map((tab) => (
                 <button
@@ -172,7 +174,7 @@ export function CalculatorDock({
             {viewStyle === 'xray' && (
               <div className="flex flex-1 items-center gap-2 px-1">
                 <span className="hidden text-[10px] text-[#a8a298] sm:inline whitespace-nowrap">
-                  透明度
+                  {t('dock.opacity')}
                 </span>
                 <input
                   type="range"
@@ -181,7 +183,7 @@ export function CalculatorDock({
                   step={0.02}
                   value={cutaway}
                   onChange={(e) => onChangeCutaway(Number(e.target.value))}
-                  aria-label="外装の透明度"
+                  aria-label={t('dock.shellOpacity')}
                   className="curta-range w-full"
                 />
               </div>
@@ -190,7 +192,7 @@ export function CalculatorDock({
             {viewStyle === 'exploded' && (
               <div className="flex flex-1 items-center gap-2 px-1">
                 <span className="hidden text-[10px] text-[#a8a298] sm:inline whitespace-nowrap">
-                  分解幅
+                  {t('dock.explodedAmount')}
                 </span>
                 <input
                   type="range"
@@ -199,7 +201,7 @@ export function CalculatorDock({
                   step={0.02}
                   value={exploded}
                   onChange={(e) => onChangeExploded(Number(e.target.value))}
-                  aria-label="分解度"
+                  aria-label={t('dock.explodedAmountAria')}
                   className="curta-range w-full"
                 />
               </div>
@@ -208,12 +210,12 @@ export function CalculatorDock({
             <button
               type="button"
               onClick={onResetCamera}
-              title="視点をリセット"
-              aria-label="視点をリセット"
+              title={t('dock.resetView')}
+              aria-label={t('dock.resetView')}
               className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#22252b] px-2.5 text-[11px] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3]"
             >
               <Camera className="h-3.5 w-3.5" />
-              <span className="whitespace-nowrap">視点</span>
+              <span className="whitespace-nowrap">{t('dock.view')}</span>
             </button>
           </div>
 
@@ -221,9 +223,9 @@ export function CalculatorDock({
           <div className="mb-2.5">
             <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px]">
               <span className="text-[#a8a298]">
-                セットレバー入力
+                {t('dock.settingInput')}
                 <span className="ml-2 font-mono-tabular text-[#edeae3]">
-                  {inputValue.toLocaleString('ja-JP')}
+                  {formatNumber(inputValue)}
                 </span>
               </span>
               <button
@@ -233,7 +235,7 @@ export function CalculatorDock({
                 onClick={onClearSliders}
                 className="text-[11px] text-[#a8a298] hover:text-[#d4a24c] transition-colors whitespace-nowrap disabled:opacity-40 disabled:hover:text-[#a8a298]"
               >
-                入力を0に戻す
+                {t('dock.resetInput')}
               </button>
             </div>
 
@@ -256,7 +258,7 @@ export function CalculatorDock({
                       type="button"
                       disabled={controlsLocked}
                       onClick={() => onChangeSlider(sliderIdx, (val + 1) % 10)}
-                      aria-label={`${10 ** sliderIdx}の位を増やす`}
+                      aria-label={t('dock.digitIncrease', { place: formatNumber(10 ** sliderIdx) })}
                       className="flex h-6 w-full items-center justify-center text-[#9e988c] active:text-[#d4a24c] hover:text-[#edeae3]"
                     >
                       <ChevronUp className="h-3 w-3" />
@@ -266,7 +268,7 @@ export function CalculatorDock({
                       disabled={controlsLocked}
                       onClick={() => onChangeSlider(sliderIdx, (val + 1) % 10)}
                       className="font-mono-tabular flex h-7 w-full items-center justify-center text-sm font-semibold text-[#edeae3]"
-                      aria-label={`${10 ** sliderIdx}の位は ${val}`}
+                      aria-label={t('dock.digitValue', { place: formatNumber(10 ** sliderIdx), value: val })}
                     >
                       {val}
                     </button>
@@ -274,7 +276,7 @@ export function CalculatorDock({
                       type="button"
                       disabled={controlsLocked}
                       onClick={() => onChangeSlider(sliderIdx, (val + 9) % 10)}
-                      aria-label={`${10 ** sliderIdx}の位を減らす`}
+                      aria-label={t('dock.digitDecrease', { place: formatNumber(10 ** sliderIdx) })}
                       className="flex h-6 w-full items-center justify-center text-[#9e988c] active:text-[#d4a24c] hover:text-[#edeae3]"
                     >
                       <ChevronDown className="h-3 w-3" />
@@ -291,10 +293,10 @@ export function CalculatorDock({
             <button
               type="button"
               disabled={controlsLocked}
-              title={controlsLocked ? lockTitle : 'ハンドルの引き上げで加算／減算を切り替え'}
+              title={controlsLocked ? lockTitle : t('dock.subtractTitle')}
               onClick={onToggleSubtract}
               aria-pressed={isSubtractMode}
-              className={`flex min-h-[48px] w-11 shrink-0 flex-col items-center justify-center rounded-xl border px-1 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
+              className={`flex min-h-[48px] w-11 shrink-0 flex-col items-center justify-center rounded-xl border px-0.5 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
                 isSubtractMode
                   ? 'border-[#d65b4f] bg-[#6e241e] text-[#fcebe9]'
                   : 'border-white/12 bg-[#23262d] text-[#edeae3] hover:border-[#d4a24c]/50'
@@ -304,7 +306,7 @@ export function CalculatorDock({
                 {isSubtractMode ? '−' : '+'}
               </span>
               <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
-                {isSubtractMode ? '減算' : '加算'}
+                {isSubtractMode ? t('dock.subtractShort') : t('dock.addShort')}
               </span>
             </button>
 
@@ -314,8 +316,8 @@ export function CalculatorDock({
               disabled={controlsLocked}
               onClick={onToggleReverse}
               aria-pressed={counterReversed}
-              aria-label="反転レバー"
-              title={controlsLocked ? lockTitle : '反転レバー：下にすると回転数の増減が反転（除算用）'}
+              aria-label={t('dock.reverseLever')}
+              title={controlsLocked ? lockTitle : t('dock.reverseTitle')}
               className={`flex min-h-[48px] shrink-0 flex-col items-center justify-center rounded-xl border px-2 transition-all active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100 ${
                 counterReversed
                   ? 'border-[#d4a24c] bg-[#3a2f16] text-[#f3dfae]'
@@ -324,7 +326,7 @@ export function CalculatorDock({
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
               <span className="mt-0.5 whitespace-nowrap text-[10px] leading-none opacity-85">
-                反転{counterReversed ? '・下' : '・上'}
+                {counterReversed ? t('dock.reverseDown') : t('dock.reverseUp')}
               </span>
             </button>
 
@@ -346,7 +348,7 @@ export function CalculatorDock({
                 }`}
               />
               <span className="min-w-0 truncate whitespace-nowrap">
-                ハンドルを回す{crankQueueCount > 1 ? ` ×${crankQueueCount}` : ''}
+                {t('dock.turnCrank')}{crankQueueCount > 1 ? ` ×${crankQueueCount}` : ''}
               </span>
             </button>
 
@@ -356,8 +358,8 @@ export function CalculatorDock({
                 type="button"
                 onClick={() => onShiftCarriage(1)}
                 disabled={carriageLocked || carriagePos >= MAX_CARRIAGE}
-                aria-label="桁を10倍へシフト"
-                title="桁を左へ（×10）"
+                aria-label={t('dock.shiftUpAria')}
+                title={t('dock.shiftUpTitle')}
                 className="flex h-[42px] w-7 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30 min-[400px]:w-8"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -369,8 +371,8 @@ export function CalculatorDock({
                 type="button"
                 onClick={() => onShiftCarriage(-1)}
                 disabled={carriageLocked || carriagePos <= 1}
-                aria-label="桁を1/10へシフト"
-                title="桁を右へ（÷10）"
+                aria-label={t('dock.shiftDownAria')}
+                title={t('dock.shiftDownTitle')}
                 className="flex h-[42px] w-7 items-center justify-center rounded-lg text-[#edeae3] hover:bg-white/10 disabled:opacity-30 min-[400px]:w-8"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -383,12 +385,12 @@ export function CalculatorDock({
               disabled={clearLocked}
               onClick={() => setClearMenuOpen((o) => !o)}
               aria-expanded={clearMenuOpen}
-              aria-label="クリアメニュー"
-              title={clearLocked ? lockTitle : 'クリアレバー'}
+              aria-label={t('dock.clearMenu')}
+              title={clearLocked ? lockTitle : t('dock.clearLever')}
               className="flex min-h-[48px] w-10 shrink-0 flex-col min-[400px]:w-11 items-center justify-center rounded-xl border border-white/12 bg-[#23262d] text-[#c8c2b6] transition-colors hover:border-[#d4a24c]/50 hover:text-[#edeae3] active:scale-[0.97] disabled:opacity-55 disabled:active:scale-100"
             >
               <Trash2 className={`h-4 w-4 ${clearMenuOpen ? 'text-[#d4a24c]' : ''}`} />
-              <span className="mt-0.5 text-[9px] leading-none">消去</span>
+              <span className="mt-0.5 text-[9px] leading-none">{t('dock.clear')}</span>
             </button>
           </div>
         </div>

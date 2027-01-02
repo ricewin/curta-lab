@@ -14,6 +14,7 @@ import type {
   CurtaState,
   HighlightPart,
 } from '../types/curta';
+import { useLanguage } from '../i18n';
 
 interface CameraSpec {
   pos: [number, number, number];
@@ -122,6 +123,7 @@ export function CurtaViewport({
   onMarkerDragEnd,
   onMarkerDragCancel,
 }: CurtaViewportProps) {
+  const { t } = useLanguage();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
@@ -1002,14 +1004,14 @@ export function CurtaViewport({
   return (
     <div className="relative h-full w-full bg-[#16171a]">
       {/* Dedicated isolated WebGL mount container */}
-      <div ref={mountRef} className="h-full w-full" aria-label="クルタ計算機 3Dビュー" />
+      <div ref={mountRef} className="h-full w-full" aria-label={t('viewport.label')} />
 
       {contextLost && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#16171a] text-center p-6">
           <div className="max-w-xs space-y-2">
-            <p className="font-display text-lg text-[#edeae3]">3D表示を一時停止中</p>
+            <p className="font-display text-lg text-[#edeae3]">{t('viewport.paused')}</p>
             <p className="text-xs text-[#a8a298]">
-              グラフィックコンテキストを復元しています。ページを再読み込みすると戻ります。
+              {t('viewport.restoring')}
             </p>
           </div>
         </div>

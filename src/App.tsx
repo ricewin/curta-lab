@@ -3,6 +3,7 @@ import { CalculatorDock } from './components/CalculatorDock';
 import { CurtaViewport } from './components/CurtaViewport';
 import { LearningSheet } from './components/LearningSheet';
 import { ModeHeader } from './components/ModeHeader';
+import { useLanguage } from './i18n';
 import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from './data/lessons';
 import { CurtaAudio } from './engine/curtaAudio';
 import {
@@ -53,6 +54,7 @@ interface MechanismOp {
 }
 
 export default function App() {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<AppMode>('calc');
   const [curta, setCurta] = useState<CurtaState>(() => createInitialCurtaState());
 
@@ -761,14 +763,14 @@ export default function App() {
       {dockCollapsed && (
         <div className="pointer-events-none fixed inset-x-0 bottom-14 z-10 flex justify-center">
           <span className="text-[11px] text-[#a8a298]/80">
-            ドラッグで回転 · セットレバーと小数点マーカーをドラッグ · ハンドルをタップで計算 · クリアレバーを回すと消去
+            {t('app.hint')}
           </span>
         </div>
       )}
 
       {/* 3D model credit (used with the creator's permission) */}
       <div className="fixed left-3 top-[calc(9.5rem+env(safe-area-inset-top))] z-10 sm:top-28 text-[10px] leading-relaxed text-[#a8a298]/70">
-        3Dモデル:{' '}
+        {t('app.modelCreditPrefix')}{' '}
         <a
           href="https://grabcad.com/library/curta-type-i-1"
           target="_blank"

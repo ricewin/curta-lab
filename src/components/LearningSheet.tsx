@@ -9,6 +9,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from '../data/lessons';
+import { useLanguage } from '../i18n';
 import type {
   CameraPreset,
   HighlightPart,
@@ -71,6 +72,7 @@ export function LearningSheet({
   controlsLocked,
   crankLocked,
 }: LearningSheetProps) {
+  const { t, formatNumber } = useLanguage();
   const currentHistory = HISTORY_TIMELINE[historyIdx];
   const currentLesson = MECHANISM_LESSONS[lessonIdx];
   const currentChallenge =
@@ -95,7 +97,7 @@ export function LearningSheet({
       cameraPreset: item.cameraPreset,
       cutaway: item.cutaway,
       exploded: item.exploded,
-      highlight: item.highlight,
+      highlight: idx === 1 ? 'drum' : idx === 3 ? 'carriage' : 'none',
     });
   };
 
@@ -139,19 +141,19 @@ export function LearningSheet({
         {collapsed ? (
           <>
             <ChevronUp className="h-3.5 w-3.5 text-[#d4a24c]" />
-            <span>学習ガイドを表示</span>
+            <span>{t('learning.showGuide')}</span>
           </>
         ) : (
           <>
             <ChevronDown className="h-3.5 w-3.5 text-[#d4a24c]" />
-            <span>ガイドを隠して3Dを見る</span>
+            <span>{t('learning.hideGuide')}</span>
           </>
         )}
       </button>
 
       {!collapsed && (
         <section
-          aria-label="学習モード"
+          aria-label={t('learning.sheetLabel')}
           className="pointer-events-auto flex max-h-[48vh] w-full max-w-[660px] flex-col rounded-2xl border border-white/12 bg-[#1a1c20]/96 shadow-[0_14px_38px_rgba(0,0,0,0.65)]"
         >
           {/* Sub-navigation Tabs */}
@@ -160,38 +162,38 @@ export function LearningSheet({
               <button
                 type="button"
                 onClick={() => handleTabChange('history')}
-                className={`flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-xs sm:px-3 font-medium whitespace-nowrap transition-colors ${
                   tab === 'history'
                     ? 'bg-[#2f323a] text-[#edeae3]'
                     : 'text-[#9e988c] hover:text-[#edeae3]'
                 }`}
               >
                 <BookOpen className="h-3.5 w-3.5 text-[#d4a24c]" />
-                <span>歴史</span>
+                <span>{t('learning.tabHistory')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleTabChange('mechanism')}
-                className={`flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-xs sm:px-3 font-medium whitespace-nowrap transition-colors ${
                   tab === 'mechanism'
                     ? 'bg-[#2f323a] text-[#edeae3]'
                     : 'text-[#9e988c] hover:text-[#edeae3]'
                 }`}
               >
                 <Cog className="h-3.5 w-3.5 text-[#d4a24c]" />
-                <span>仕組み・実演</span>
+                <span>{t('learning.tabMechanism')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleTabChange('challenge')}
-                className={`flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 text-xs sm:px-3 font-medium whitespace-nowrap transition-colors ${
                   tab === 'challenge'
                     ? 'bg-[#2f323a] text-[#edeae3]'
                     : 'text-[#9e988c] hover:text-[#edeae3]'
                 }`}
               >
                 <Compass className="h-3.5 w-3.5 text-[#d4a24c]" />
-                <span>実践課題</span>
+                <span>{t('learning.tabChallenge')}</span>
               </button>
             </div>
 
@@ -200,7 +202,7 @@ export function LearningSheet({
               onClick={onSwitchToCalc}
               className="hidden text-[11px] font-medium text-[#d4a24c] hover:underline whitespace-nowrap sm:inline"
             >
-              自由計算で試す →
+              {t('learning.tryCalc')}
             </button>
           </div>
 
@@ -296,7 +298,7 @@ export function LearningSheet({
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span className="whitespace-nowrap">
-                        {isDemoRunning ? '実演中…' : currentLesson.demoActionLabel}
+                        {isDemoRunning ? t('learning.demoRunning') : currentLesson.demoActionLabel}
                       </span>
                     </button>
 
@@ -311,7 +313,7 @@ export function LearningSheet({
                       }`}
                     >
                       <span className="whitespace-nowrap">
-                        {isSubtractMode ? '減算 (−)' : '加算 (+)'}
+                        {isSubtractMode ? t('learning.subtract') : t('learning.add')}
                       </span>
                     </button>
 
@@ -322,7 +324,7 @@ export function LearningSheet({
                       className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/12 bg-[#23262d] px-3 text-xs font-medium text-[#edeae3] hover:border-[#d4a24c]/50 disabled:opacity-55"
                     >
                       <RotateCw className="h-3.5 w-3.5" />
-                      <span className="whitespace-nowrap">1回まわす</span>
+                      <span className="whitespace-nowrap">{t('learning.turnOnce')}</span>
                     </button>
                   </div>
                 </div>
@@ -363,8 +365,8 @@ export function LearningSheet({
                         isCurrentSolved ? 'text-[#7cb87a] font-semibold' : 'text-[#b6b0a4]'
                       }`}
                     >
-                      現在 {resultValue.toLocaleString('ja-JP')}
-                      {isCurrentSolved ? ' · クリア!' : ''}
+                      {t('learning.current', { value: formatNumber(resultValue) })}
+                      {isCurrentSolved ? t('learning.solved') : ''}
                     </span>
                   </div>
 
@@ -384,14 +386,14 @@ export function LearningSheet({
 
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-[#9e988c]">
-                    自由計算モードへ戻って実際に回してみましょう
+                    {t('learning.challengeFooter')}
                   </span>
                   <button
                     type="button"
                     onClick={onSwitchToCalc}
                     className="min-h-[40px] whitespace-nowrap rounded-xl bg-[#d4a24c] px-4 text-xs font-bold text-[#141518] hover:bg-[#dfae5a]"
                   >
-                    計算画面へ
+                    {t('learning.toCalc')}
                   </button>
                 </div>
               </div>
