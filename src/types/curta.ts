@@ -64,6 +64,7 @@ export interface ClearEvent {
 }
 
 export interface HistoryItem {
+  id: string;
   year: string;
   title: string;
   summary: string;
@@ -71,6 +72,7 @@ export interface HistoryItem {
   cameraPreset: CameraPreset;
   exploded: number;
   cutaway: number;
+  highlight: HighlightPart;
 }
 
 export interface LessonItem {

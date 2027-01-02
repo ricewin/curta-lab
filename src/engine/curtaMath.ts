@@ -126,6 +126,6 @@ export function formatSliderNumber(sliders: number[]): string {
   return [...sliders].reverse().join('');
 }
 
-export function formatGrouped(value: number): string {
-  return value.toLocaleString('ja-JP');
+export function formatGrouped(value: number, intlLocale = 'ja-JP'): string {
+  return new Intl.NumberFormat(intlLocale).format(value);
 }

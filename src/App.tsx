@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalculatorDock } from './components/CalculatorDock';
 import { CurtaViewport } from './components/CurtaViewport';
 import { LearningSheet } from './components/LearningSheet';
 import { ModeHeader } from './components/ModeHeader';
-import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from './data/lessons';
+import { useLanguage } from './i18n';
+import { DEFAULT_CHALLENGE_ID, getLearningContent } from './data/lessons';
 import { CurtaAudio } from './engine/curtaAudio';
 import {
   MAX_CARRIAGE,
@@ -53,6 +54,8 @@ interface MechanismOp {
 }
 
 export default function App() {
+  const { t, locale } = useLanguage();
+  const learningContent = useMemo(() => getLearningContent(locale), [locale]);
   const [mode, setMode] = useState<AppMode>('calc');
   const [curta, setCurta] = useState<CurtaState>(() => createInitialCurtaState());
 
@@ -81,7 +84,7 @@ export default function App() {
   const [learnTab, setLearnTab] = useState<LearnTab>('mechanism');
   const [learnHistoryIdx, setLearnHistoryIdx] = useState(0);
   const [learnLessonIdx, setLearnLessonIdx] = useState(0);
-  const [activeChallengeId, setActiveChallengeId] = useState(CHALLENGES[0].id);
+  const [activeChallengeId, setActiveChallengeId] = useState<string>(DEFAULT_CHALLENGE_ID);
   const [solvedChallenges, setSolvedChallenges] = useState<string[]>([]);
 
   const [crankEvent, setCrankEvent] = useState<CrankEvent | null>(null);
@@ -117,14 +120,14 @@ export default function App() {
   // Track challenge completion automatically whenever resultValue updates
   useEffect(() => {
     if (curta.resultValue === 0) return;
-    const matched = CHALLENGES.find(
+    const matched = learningContent.challenges.find(
       (c) => c.id === activeChallengeId && c.targetResult === curta.resultValue,
     );
     if (matched && !solvedChallenges.includes(matched.id)) {
       setSolvedChallenges((prev) => [...prev, matched.id]);
       audioRef.current?.playChallengeSuccess();
     }
-  }, [curta.resultValue, activeChallengeId, solvedChallenges]);
+  }, [curta.resultValue, activeChallengeId, solvedChallenges, learningContent]);
 
   const setDemoRunning = useCallback((running: boolean) => {
     demoRunningRef.current = running;
@@ -490,13 +493,11 @@ export default function App() {
       } else {
         // Focus the scene for the restored sub-tab/selection, matching
         // what picking that tab in LearningSheet would do.
-        const historyHighlight: HighlightPart =
-          learnHistoryIdx === 1 ? 'drum' : learnHistoryIdx === 3 ? 'carriage' : 'none';
         const focus =
           learnTab === 'history'
-            ? { ...HISTORY_TIMELINE[learnHistoryIdx], highlight: historyHighlight }
+            ? learningContent.history[learnHistoryIdx]
             : learnTab === 'mechanism'
-              ? MECHANISM_LESSONS[learnLessonIdx]
+              ? learningContent.lessons[learnLessonIdx]
               : {
                   cameraPreset: 'hero' as CameraPreset,
                   cutaway: 0.25,
@@ -512,7 +513,7 @@ export default function App() {
         triggerCamera(focus.cameraPreset);
       }
     },
-    [clearPendingDemos, triggerCamera, learnTab, learnHistoryIdx, learnLessonIdx],
+    [clearPendingDemos, triggerCamera, learnTab, learnHistoryIdx, learnLessonIdx, learningContent],
   );
 
   const handleFocusScene = useCallback(
@@ -761,14 +762,14 @@ export default function App() {
       {dockCollapsed && (
         <div className="pointer-events-none fixed inset-x-0 bottom-14 z-10 flex justify-center">
           <span className="text-[11px] text-[#a8a298]/80">
-            ドラッグで回転 · セットレバーと小数点マーカーをドラッグ · ハンドルをタップで計算 · クリアレバーを回すと消去
+            {t('app.hint')}
           </span>
         </div>
       )}
 
       {/* 3D model credit (used with the creator's permission) */}
       <div className="fixed left-3 top-[calc(9.5rem+env(safe-area-inset-top))] z-10 sm:top-28 text-[10px] leading-relaxed text-[#a8a298]/70">
-        3Dモデル:{' '}
+        {t('app.modelCreditPrefix')}{' '}
         <a
           href="https://grabcad.com/library/curta-type-i-1"
           target="_blank"
