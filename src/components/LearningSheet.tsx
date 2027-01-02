@@ -8,7 +8,8 @@ import {
   Cog,
   Compass,
 } from 'lucide-react';
-import { CHALLENGES, HISTORY_TIMELINE, MECHANISM_LESSONS } from '../data/lessons';
+import { useMemo } from 'react';
+import { getLearningContent } from '../data/lessons';
 import { useLanguage } from '../i18n';
 import type {
   CameraPreset,
@@ -72,7 +73,9 @@ export function LearningSheet({
   controlsLocked,
   crankLocked,
 }: LearningSheetProps) {
-  const { t, formatNumber } = useLanguage();
+  const { t, formatNumber, locale } = useLanguage();
+  const { history: HISTORY_TIMELINE, lessons: MECHANISM_LESSONS, challenges: CHALLENGES } =
+    useMemo(() => getLearningContent(locale), [locale]);
   const currentHistory = HISTORY_TIMELINE[historyIdx];
   const currentLesson = MECHANISM_LESSONS[lessonIdx];
   const currentChallenge =
@@ -86,7 +89,7 @@ export function LearningSheet({
       cameraPreset: item.cameraPreset,
       cutaway: item.cutaway,
       exploded: item.exploded,
-      highlight: idx === 1 ? 'drum' : idx === 3 ? 'carriage' : 'none',
+      highlight: item.highlight,
     });
   };
 
@@ -97,7 +100,7 @@ export function LearningSheet({
       cameraPreset: item.cameraPreset,
       cutaway: item.cutaway,
       exploded: item.exploded,
-      highlight: idx === 1 ? 'drum' : idx === 3 ? 'carriage' : 'none',
+      highlight: item.highlight,
     });
   };
 
@@ -109,7 +112,7 @@ export function LearningSheet({
         cameraPreset: h.cameraPreset,
         cutaway: h.cutaway,
         exploded: h.exploded,
-        highlight: 'none',
+        highlight: h.highlight,
       });
     } else if (nextTab === 'mechanism') {
       const l = MECHANISM_LESSONS[lessonIdx];
@@ -269,7 +272,7 @@ export function LearningSheet({
                         {l.number}
                       </span>
                       <span className="block truncate text-[11px] font-medium">
-                        {l.title.replace(/（.*?）/g, '')}
+                        {l.title.replace(/\s*[（(].*?[）)]/g, '')}
                       </span>
                     </button>
                   ))}
