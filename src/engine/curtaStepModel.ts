@@ -75,8 +75,13 @@ export interface CurtaModelRig {
     exploded: number;
     highlight: HighlightPart;
   }) => void;
-  /** Returns true if any mechanical animation or damping is still in motion */
-  update: (dt: number) => boolean;
+  /**
+   * Advance the rig one frame. `moving` keeps the render loop alive
+   * (it includes the learning-highlight pulse, which never settles);
+   * `mechanismMoving` is only the mechanical animation/damping and
+   * is what the safety interlock waits on.
+   */
+  update: (dt: number) => { moving: boolean; mechanismMoving: boolean };
   dispose: () => void;
 }
 
@@ -1345,7 +1350,7 @@ export function buildStepCurtaModel(
 
   const update: CurtaModelRig['update'] = (dt) => {
     const safeDt = Math.min(dt, 0.05);
-    if (!nodes) return false;
+    if (!nodes) return { moving: false, mechanismMoving: false };
     let moving = false;
     const n = (name: string) => nodes!.get(name)!;
 
@@ -1699,9 +1704,13 @@ export function buildStepCurtaModel(
         else m.emissive.copy(_black);
       });
     });
+    // The highlight pulse animates forever in learning mode; it must
+    // keep frames coming without counting as mechanism motion, or
+    // the interlock's settled signal never fires after a demo.
+    const mechanismMoving = moving;
     if (activeHighlight !== 'none') moving = true;
 
-    return moving;
+    return { moving, mechanismMoving };
   };
 
   const dispose = (): void => {
