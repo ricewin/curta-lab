@@ -655,7 +655,7 @@ export default function App() {
       )}
 
       {/* 3D model credit (used with the creator's permission) */}
-      <div className="fixed left-3 top-[9.5rem] z-10 sm:top-28 text-[10px] leading-relaxed text-[#a8a298]/70">
+      <div className="fixed left-3 top-[calc(9.5rem+env(safe-area-inset-top))] z-10 sm:top-28 text-[10px] leading-relaxed text-[#a8a298]/70">
         3Dモデル:{' '}
         <a
           href="https://grabcad.com/library/curta-type-i-1"
