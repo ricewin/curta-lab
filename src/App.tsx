@@ -490,9 +490,11 @@ export default function App() {
       } else {
         // Focus the scene for the restored sub-tab/selection, matching
         // what picking that tab in LearningSheet would do.
+        const historyHighlight: HighlightPart =
+          learnHistoryIdx === 1 ? 'drum' : learnHistoryIdx === 3 ? 'carriage' : 'none';
         const focus =
           learnTab === 'history'
-            ? { ...HISTORY_TIMELINE[learnHistoryIdx], highlight: 'none' as HighlightPart }
+            ? { ...HISTORY_TIMELINE[learnHistoryIdx], highlight: historyHighlight }
             : learnTab === 'mechanism'
               ? MECHANISM_LESSONS[learnLessonIdx]
               : {
